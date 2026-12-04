@@ -194,11 +194,19 @@ async function buildSources(token, boardIds) {
         reviewerCol: reviewerColumn(b.columns, people.id),
         timeCol: null,
         linkCol: null,
+        docsCol: null,
       });
     }
   }
 
   const subBoards = await boardsWithColumns(token, Object.keys(subToParent));
+  const subLink = (sb) => (sb.columns.find((c) => c.type === 'link' && /^link$/i.test(c.title.trim())) || null)?.id || null;
+  // tarefas principais: os Docs ficam no "Link" das subtarefas delas
+  for (const sb of subBoards) {
+    const parent = subToParent[String(sb.id)];
+    const src = sources.find((x) => x.kind === 'item' && x.boardId === String(parent.id));
+    if (src) src.docsCol = subLink(sb);
+  }
   for (const sb of subBoards) {
     const parent = subToParent[String(sb.id)];
     const people = pickColumn(sb.columns, ['people', 'multiple-person'], /respons/i);
@@ -217,7 +225,8 @@ async function buildSources(token, boardIds) {
       mockupCol: mockupColumn(parent.columns), // idem
       reviewerCol: reviewerColumn(sb.columns, people.id),
       timeCol: pickColumn(sb.columns, ['numbers', 'numeric'], /tempo do bloco/i)?.id || null,
-      linkCol: (sb.columns.find((c) => c.type === 'link' && /^link$/i.test(c.title.trim())) || null)?.id || null,
+      linkCol: subLink(sb),
+      docsCol: subLink(sb),
     });
   }
   return sources;
@@ -323,30 +332,47 @@ async function fetchMine(token, src, meId, slug) {
     .filter((it) => src.kind !== 'sub' || it.parent_item)
     .filter((it) => isMine(it.column_values.find((c) => c.id === src.peopleCol), meId))
     .map((it) => toTask(it, src, slug));
-  if (src.kind === 'sub' && (src.folderCol || src.mockupCol)) await addParentLinks(token, tasks, src.folderCol, src.mockupCol);
+  await addDemandLinks(token, tasks, src);
   return tasks;
 }
 
-// Busca a "Pasta da Oferta" e o "Mockup" de cada tarefa principal (100 por vez).
-async function addParentLinks(token, tasks, folderCol, mockupCol) {
-  const ids = [...new Set(tasks.map((t) => t.parent?.id).filter(Boolean))];
-  const cols = [folderCol, mockupCol].filter(Boolean);
+// Na demanda (tarefa principal): "Pasta da Oferta", "Mockup" e os Google Docs que estão no "Link" das subtarefas.
+const isDoc = (u) => /^https:\/\/docs\.google\.com\//i.test(String(u || ''));
+// a copy é a subtarefa com "Copy" no nome (ou a escrita do funil); revisão, call e tradução não contam
+function pickCopy(docs) {
+  const score = (n) => (/revis|\bcall\b|tradu/i.test(n) ? 0 : /\bcopy\b/i.test(n) ? 2 : /escrita (do )?funil|funil vsl/i.test(n) ? 1 : 0);
+  return docs.map((d) => [score(d.name), d]).filter((x) => x[0]).sort((a, b) => b[0] - a[0])[0]?.[1].url || null;
+}
+async function addDemandLinks(token, tasks, src) {
+  const demandOf = (t) => (src.kind === 'sub' ? t.parent?.id : t.id);
+  const ids = [...new Set(tasks.map(demandOf).filter(Boolean))];
+  const cols = src.kind === 'sub' ? [src.folderCol, src.mockupCol].filter(Boolean) : [];
+  if (!ids.length || (!cols.length && !src.docsCol)) return;
   const map = {};
-  for (let i = 0; i < ids.length; i += 100) {
+  for (let i = 0; i < ids.length; i += 50) {
     const d = await gql(
       token,
-      `query($ids:[ID!], $cols:[String!]) { items(ids:$ids, limit:100) { id column_values(ids:$cols) { id value } } }`,
-      { ids: ids.slice(i, i + 100), cols }
+      `query($ids:[ID!], $cols:[String!]${src.docsCol ? ', $dc:[String!]' : ''}) { items(ids:$ids, limit:50) { id column_values(ids:$cols) { id value }
+        ${src.docsCol ? 'subitems { id name column_values(ids:$dc) { value } }' : ''} } }`,
+      src.docsCol ? { ids: ids.slice(i, i + 50), cols, dc: [src.docsCol] } : { ids: ids.slice(i, i + 50), cols }
     );
     for (const it of d.items) {
-      const url = (col) => safeJSON(it.column_values.find((c) => c.id === col)?.value).url || null;
-      map[it.id] = { folder: folderCol ? url(folderCol) : null, mockup: mockupCol ? url(mockupCol) : null };
+      const url = (col) => (col ? safeJSON(it.column_values.find((c) => c.id === col)?.value).url || null : null);
+      const docs = (it.subitems || [])
+        .map((s) => ({ name: s.name, url: safeJSON(s.column_values[0]?.value).url || null }))
+        .filter((x) => isDoc(x.url));
+      map[it.id] = { folder: url(src.folderCol), mockup: url(src.mockupCol), docs, copy: pickCopy(docs) };
     }
   }
   for (const t of tasks) {
-    if (!t.parent) continue;
-    t.folder = map[t.parent.id]?.folder || null;
-    t.mockup = map[t.parent.id]?.mockup || null;
+    const m = map[demandOf(t)];
+    if (!m) continue;
+    if (src.kind === 'sub') {
+      t.folder = m.folder;
+      t.mockup = m.mockup;
+    }
+    t.docs = m.docs;
+    t.copy = m.copy;
   }
 }
 

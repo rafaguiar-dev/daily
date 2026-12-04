@@ -129,6 +129,7 @@
         <button data-g="dia">Por dia</button>
       </div>
       <label class="switch"><input type="checkbox" id="hideDone"><span></span>Esconder feitas</label>
+      <button id="selMode" class="sel-mode" title="Ou segure Ctrl e clique nas tarefas">Selecionar várias</button>
       <span id="filterChip"></span>
       <div class="spacer"></div>
       <span id="countInfo" class="count-info"></span>
@@ -264,6 +265,17 @@
         <button type="button" id="remindClose" class="btn ghost">Fechar</button>
       </div>
     </div>
+  </div>
+
+  <!-- Barra de seleção: muda o status de várias de uma vez -->
+  <div id="selBar" class="sel-bar" hidden>
+    <b id="selCount"></b>
+    <button id="selDoing" class="btn primary small">Em andamento</button>
+    <button id="selStatus" class="btn ghost small">Outro status ▾</button>
+    <span class="sel-sep"></span>
+    <button id="selAllVis" class="link-btn">Todas da lista</button>
+    <button id="selClear" class="link-btn">Limpar</button>
+    <button id="selExit" class="sel-x" title="Sair da seleção (Esc)">×</button>
   </div>
 
   <div id="updBar" class="upd-bar" hidden><span id="updText"></span><button id="updGo" class="btn primary small">Reiniciar agora</button></div>

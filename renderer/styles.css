@@ -375,7 +375,7 @@ button.stat:hover { border-color: var(--acc); }
 
 /* ---------- janela sem a barra do Windows ---------- */
 .splash { -webkit-app-region: drag; }
-:is(.drawer, .modal, .pop, .shade, .upd-bar, .toast) { -webkit-app-region: no-drag; }
+:is(.drawer, .modal, .pop, .shade, .upd-bar, .toast, .sel-bar) { -webkit-app-region: no-drag; }
 .winctl { position: fixed; top: 0; right: 0; z-index: 120; display: flex; -webkit-app-region: no-drag; }
 .winctl button { width: 46px; height: 34px; border: 0; border-radius: 0; background: transparent; color: var(--muted); display: grid; place-items: center; transition: background .12s, color .12s; -webkit-app-region: no-drag; }
 .winctl button:hover { background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text); }
@@ -493,3 +493,40 @@ button:focus:not(:focus-visible) { outline: none; }
 .rm-tag svg { width: 12px; height: 12px; }
 .rm.done .rm-txt b { text-decoration: line-through; color: var(--muted); }
 .rm.done, .rm.warned { opacity: .75; }
+
+/* ---------- copy e docs da demanda ---------- */
+.links { flex-wrap: wrap; }
+.folder-btn.soft { background: transparent; box-shadow: inset 0 0 0 1px var(--acc-soft); }
+.pop.list { min-width: 240px; max-width: 380px; }
+.pop.list button { display: flex; align-items: center; gap: 8px; text-align: left; background: transparent; color: var(--text); text-shadow: none; font-weight: 500; }
+.pop.list button:hover { background: var(--surface-2); filter: none; }
+.pop.list button svg { width: 14px; height: 14px; flex: none; color: var(--acc); }
+.pop.list button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pop-note { font-size: 11px; color: var(--muted); padding: 4px 6px 2px; max-width: 220px; line-height: 1.35; }
+
+/* ---------- círculo: em andamento fica com meio preenchido ---------- */
+.row.doing .check { border-color: var(--acc); background: linear-gradient(90deg, var(--acc) 50%, transparent 50%); }
+.row.doing .check:hover { border-color: var(--ok); }
+
+/* ---------- selecionar várias ---------- */
+.sel-mode { border: 1px solid var(--line); background: transparent; color: var(--muted); font-size: 12.5px; font-weight: 600; padding: 6px 12px; border-radius: 10px; }
+.sel-mode:hover { color: var(--text); }
+.sel-mode.on { background: var(--acc); border-color: var(--acc); color: #fff; }
+body.selecting #list { user-select: none; }
+body.selecting #list .row { cursor: pointer; }
+body.selecting .check { border-radius: 6px; }
+body.selecting .row:not(.done):hover { background: color-mix(in srgb, var(--acc) 6%, transparent); }
+body.selecting .row .check { background: transparent; border-color: var(--faint); }
+body.selecting .row .check svg { opacity: 0; }
+.row.sel { background: color-mix(in srgb, var(--acc) 12%, transparent) !important; }
+body.selecting .row.sel .check { background: var(--acc); border-color: var(--acc); }
+body.selecting .row.sel .check svg { opacity: 1; color: #fff; }
+.sel-bar { position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%); z-index: 35; display: flex; align-items: center; gap: 10px;
+  padding: 10px 12px 10px 18px; border-radius: 16px; background: var(--pop-bg); border: 1px solid var(--line); box-shadow: var(--shadow-lg); white-space: nowrap; }
+.sel-bar b { font-size: 13px; margin-right: 4px; }
+.sel-bar .btn:disabled { opacity: .45; pointer-events: none; }
+.sel-sep { width: 1px; height: 20px; background: var(--line); }
+.sel-x { border: 0; background: transparent; color: var(--muted); font-size: 20px; line-height: 1; padding: 0 4px; }
+.sel-x:hover { color: var(--text); }
+body.selecting #list { padding-bottom: 80px; }
+body.selecting .toast { bottom: 84px; }

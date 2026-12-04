@@ -28,6 +28,7 @@ const ICON = {
   image: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-9 9"/></svg>',
   folder: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>',
   clock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
+  doc: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/></svg>',
   check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
 };
 
@@ -45,6 +46,9 @@ const state = {
   search: '',
   closed: new Set(JSON.parse(localStorage.getItem('closed') || '[]')),
   loading: false,
+  selecting: false, // modo de selecionar várias
+  sel: new Set(),
+  lastSel: null,
 };
 
 // ---------- datas ----------
@@ -71,6 +75,13 @@ function dueInfo(t) {
   if (diff === 1) return { txt: 'Amanhã', cls: '' };
   return { txt: `${DOW[dowIdx(d)].toLowerCase()} ${d.getDate()}`, cls: '' };
 }
+// "A iniciar" / "Aguardando": o círculo primeiro leva pra "Em andamento"
+const isStart = (t) => !t.status.isDone && (!t.status.label || /iniciar|^aguardando$/i.test(t.status.label.trim()));
+const isDoing = (t) => !t.status.isDone && /progresso|andamento/i.test(t.status.label || '');
+const progressOpt = (t) => {
+  const o = state.options[t.boardId] || [];
+  return o.find((x) => /^em (progresso|andamento)$/i.test(x.label.trim())) || o.find((x) => !x.isDone && /progresso|andamento/i.test(x.label)) || null;
+};
 const isLate = (t) => t.date && !t.status.isDone && t.date < iso(today0());
 
 // ---------- utilidades ----------
@@ -243,8 +254,9 @@ function rowHTML(t, withContext) {
   const due = dueInfo(t);
   const n = splitName(t.name);
   const ctx = withContext && t.parent ? `<span class="ctx">${esc(splitParent(t.parent.name).title)}${splitParent(t.parent.name).sub ? ' · ' + esc(splitParent(t.parent.name).sub) : ''}</span>` : '';
-  return `<li class="row${t.status.isDone ? ' done' : ''}${isLate(t) ? ' is-late' : ''}" data-id="${esc(t.id)}">
-    <button class="check" data-act="done" title="${t.status.isDone ? 'Feita' : 'Marcar como feita'}">${ICON.check}</button>
+  const tip = t.status.isDone ? 'Feita' : isStart(t) && progressOpt(t) ? `Começar (vai pra ${progressOpt(t).label})` : 'Marcar como feita';
+  return `<li class="row${t.status.isDone ? ' done' : ''}${isDoing(t) ? ' doing' : ''}${isLate(t) ? ' is-late' : ''}${state.sel.has(t.id) ? ' sel' : ''}" data-id="${esc(t.id)}">
+    <button class="check" data-act="done" title="${state.selecting ? 'Selecionar' : esc(tip)}">${ICON.check}</button>
     <div class="name" title="${esc(t.name)}">${n.pre ? `<span class="pre">${esc(n.pre)}</span>` : ''}${esc(n.main)}${ctx}</div>
     <span class="meta">${t.seconds ? `<span class="secs" title="Tempo do bloco: ${t.seconds} s">${ICON.clock}${fmtSecs(t.seconds)}</span>` : ''}${
       t.link ? `<button class="mini" data-act="link" title="Abrir o link da tarefa">${ICON.link}</button>` : ''}</span>
@@ -260,6 +272,21 @@ function ring(done, total) {
   const c = 2 * Math.PI * r;
   const p = total ? done / total : 0;
   return `<svg class="ring" viewBox="0 0 38 38"><circle class="bg" cx="19" cy="19" r="${r}"/><circle class="fg" cx="19" cy="19" r="${r}" stroke-dasharray="${(c * p).toFixed(1)} ${c.toFixed(1)}" transform="rotate(-90 19 19)"/></svg>`;
+}
+
+// botões da demanda: pasta, mockup, a copy (Docs) e a lista de todos os Docs das subtarefas
+function linksHTML(g) {
+  const t = g.items[0] || {};
+  const docs = t.docs || [];
+  const extra = docs.filter((d) => d.url !== t.copy).length;
+  const btns = [
+    t.copy && `<button class="folder-btn" data-act="folder" data-url="${esc(t.copy)}" title="Abrir a copy (Google Docs)">${ICON.doc}Copy</button>`,
+    t.folder && `<button class="folder-btn" data-act="folder" data-url="${esc(t.folder)}">${ICON.folder}Pasta da oferta</button>`,
+    t.mockup && `<button class="folder-btn" data-act="folder" data-url="${esc(t.mockup)}">${ICON.image}Mockup</button>`,
+    extra && `<button class="folder-btn soft" data-act="docs" title="Todos os Docs das subtarefas">${ICON.doc}${t.copy ? 'Outros docs' : 'Docs'} · ${extra}</button>`,
+    state.selecting && `<button class="folder-btn soft" data-act="selAll">Selecionar todas</button>`,
+  ].filter(Boolean);
+  return btns.length ? `<div class="links">${btns.join('')}</div>` : '';
 }
 
 function renderByTask(list) {
@@ -284,9 +311,7 @@ function renderByTask(list) {
           <div class="eyebrow">${p.funnel ? `<span class="funnel">${esc(p.funnel)}</span><span class="sep">·</span>` : ''}<span class="board">${esc(g.boardName)}${g.parent?.group ? ' · ' + esc(g.parent.group) : ''}</span></div>
           <h2>${esc(p.title)}${p.sub ? ` <span class="sub">· ${esc(p.sub)}</span>` : ''}</h2>
           ${p.tags.length ? `<div class="tags">${p.tags.map((x) => `<span>${esc(x)}</span>`).join('')}</div>` : ''}
-          ${g.items[0]?.folder || g.items[0]?.mockup ? `<div class="links">${
-            g.items[0].folder ? `<button class="folder-btn" data-act="folder" data-url="${esc(g.items[0].folder)}">${ICON.folder}Pasta da oferta</button>` : ''}${
-            g.items[0].mockup ? `<button class="folder-btn" data-act="folder" data-url="${esc(g.items[0].mockup)}">${ICON.image}Mockup</button>` : ''}</div>` : ''}
+          ${linksHTML(g)}
           <div class="progress">${ring(done, mine.length)}<div class="txt"><b>${done}/${mine.length}</b>feitas</div></div>
         </header>
         <ul class="rows">${items.map((t) => rowHTML(t, false)).join('')}</ul>
@@ -368,6 +393,7 @@ function render() {
   renderStrip();
   renderList();
   if (!$('#remind').hidden) renderRemind();
+  updateSel();
   $('#notice').textContent = state.errors.length ? `Alguns quadros não carregaram: ${state.errors.join(' | ')}` : '';
 }
 
@@ -518,6 +544,28 @@ async function submitFinish(skip) {
   toast(secs > 0 ? `Feita! Tempo: ${secs}s` : 'Feita!');
 }
 
+function placePop(pop, anchor, cls = '') {
+  pop.className = `pop ${cls}`;
+  pop.hidden = false;
+  const r = anchor.getBoundingClientRect();
+  const h = pop.offsetHeight;
+  const w = pop.offsetWidth;
+  pop.style.left = `${Math.max(10, Math.min(r.left + r.width / 2 - w / 2, innerWidth - w - 10))}px`;
+  pop.style.top = `${r.bottom + 6 + h > innerHeight ? r.top - h - 6 : r.bottom + 6}px`;
+}
+
+function openDocsPop(docs, anchor) {
+  const pop = $('#pop');
+  pop.innerHTML = docs.map((d, i) => `<button data-i="${i}">${ICON.doc}<span>${esc(d.name)}</span></button>`).join('');
+  placePop(pop, anchor, 'list');
+  pop.onclick = (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    pop.hidden = true;
+    mon.openUrl(docs[Number(b.dataset.i)].url);
+  };
+}
+
 function openStatusPop(t, anchor) {
   const opts = state.options[t.boardId] || [];
   if (!opts.length) return toast('Não achei as opções de status desse quadro', true);
@@ -525,12 +573,7 @@ function openStatusPop(t, anchor) {
   pop.innerHTML = opts
     .map((o) => `<button data-index="${o.index}" class="${o.index === Number(t.status.index) ? 'cur' : ''}" style="--c:${esc(o.color)}">${esc(o.label)}</button>`)
     .join('');
-  pop.hidden = false;
-  const r = anchor.getBoundingClientRect();
-  const h = pop.offsetHeight;
-  const w = pop.offsetWidth;
-  pop.style.left = `${Math.min(r.left + r.width / 2 - w / 2, innerWidth - w - 10)}px`;
-  pop.style.top = `${r.bottom + 6 + h > innerHeight ? r.top - h - 6 : r.bottom + 6}px`;
+  placePop(pop, anchor);
   pop.onclick = (e) => {
     const b = e.target.closest('button');
     if (!b) return;
@@ -538,6 +581,71 @@ function openStatusPop(t, anchor) {
     const opt = opts.find((o) => o.index === Number(b.dataset.index));
     if (opt && opt.index !== Number(t.status.index)) changeStatus(t, opt);
   };
+}
+
+// ---------- selecionar várias e mudar o status de todas ----------
+function setSelecting(on) {
+  state.selecting = on;
+  if (!on) state.sel.clear();
+  state.lastSel = null;
+  render();
+}
+function toggleSel(id, range) {
+  if (!state.selecting) { state.selecting = true; render(); }
+  const ids = [...document.querySelectorAll('#list .row')].map((r) => r.dataset.id);
+  if (range && state.lastSel && ids.includes(state.lastSel)) {
+    const [a, b] = [ids.indexOf(state.lastSel), ids.indexOf(id)].sort((x, y) => x - y);
+    ids.slice(a, b + 1).forEach((x) => state.sel.add(x));
+  } else state.sel.has(id) ? state.sel.delete(id) : state.sel.add(id);
+  state.lastSel = id;
+  updateSel();
+}
+// atualiza só as marcas e a barra, sem redesenhar a lista
+function updateSel() {
+  for (const id of [...state.sel]) if (!findTask(id)) state.sel.delete(id);
+  document.querySelectorAll('#list .row').forEach((r) => r.classList.toggle('sel', state.sel.has(r.dataset.id)));
+  document.body.classList.toggle('selecting', state.selecting);
+  $('#selMode').classList.toggle('on', state.selecting);
+  const n = state.sel.size;
+  $('#selBar').hidden = !state.selecting;
+  $('#selCount').textContent = n ? `${n} ${n === 1 ? 'selecionada' : 'selecionadas'}` : 'Clique nas tarefas pra selecionar';
+  $('#selDoing').disabled = $('#selStatus').disabled = !n;
+}
+// status em comum entre os quadros das selecionadas (concluir fica de fora: ele pede tempo e link de cada uma)
+function openBulkPop(anchor) {
+  const tasks = [...state.sel].map(findTask).filter(Boolean);
+  const seen = new Map();
+  for (const t of tasks) for (const o of state.options[t.boardId] || []) if (!o.isDone && !seen.has(o.label.toLowerCase())) seen.set(o.label.toLowerCase(), o);
+  const pop = $('#pop');
+  pop.innerHTML = [...seen.values()].map((o) => `<button data-label="${esc(o.label)}" style="--c:${esc(o.color)}">${esc(o.label)}</button>`).join('') +
+    '<small class="pop-note">Pra concluir, use o círculo de cada uma: ele pede o tempo e o link.</small>';
+  placePop(pop, anchor);
+  pop.onclick = (e) => {
+    const b = e.target.closest('button');
+    if (!b) return;
+    pop.hidden = true;
+    const label = b.dataset.label.toLowerCase();
+    bulkStatus((t) => (state.options[t.boardId] || []).find((o) => o.label.toLowerCase() === label));
+  };
+}
+async function bulkStatus(pick) {
+  const jobs = [...state.sel].map(findTask).filter(Boolean).map((t) => ({ t, opt: pick(t), before: { ...t.status } })).filter((j) => j.opt && j.opt.index !== Number(j.t.status.index));
+  if (!jobs.length) return toast('Nada pra mudar nessas');
+  for (const j of jobs) j.t.status = { label: j.opt.label, index: j.opt.index, color: j.opt.color, isDone: j.opt.isDone };
+  state.sel.clear();
+  render();
+  let fail = 0;
+  const queue = [...jobs];
+  const worker = async () => {
+    while (queue.length) {
+      const j = queue.shift();
+      const res = await mon.setStatus({ boardId: j.t.boardId, itemId: j.t.id, columnId: j.t.statusCol, index: j.opt.index });
+      if (!res.ok) { fail++; j.t.status = j.before; }
+    }
+  };
+  await Promise.all([worker(), worker(), worker()]);
+  if (fail) { render(); return toast(`${fail} não mudaram. Tenta de novo.`, true); }
+  toast(jobs.length === 1 ? `Status: ${jobs[0].opt.label}` : `${jobs.length} tarefas: ${jobs[0].opt.label}`);
 }
 
 // ---------- quadros ----------
@@ -628,6 +736,12 @@ function wire() {
     localStorage.setItem('hideDone', state.hideDone ? '1' : '0');
     render();
   };
+  $('#selMode').onclick = () => setSelecting(!state.selecting);
+  $('#selExit').onclick = () => setSelecting(false);
+  $('#selClear').onclick = () => { state.sel.clear(); updateSel(); };
+  $('#selAllVis').onclick = () => { visibleTasks().filter((t) => !t.status.isDone).forEach((t) => state.sel.add(t.id)); updateSel(); };
+  $('#selDoing').onclick = () => bulkStatus((t) => progressOpt(t));
+  $('#selStatus').onclick = (e) => openBulkPop(e.currentTarget);
   $('#search').oninput = (e) => { state.search = e.target.value; render(); };
 
   $('#strip').onclick = (e) => {
@@ -641,9 +755,28 @@ function wire() {
   };
 
   $('#list').onclick = (e) => {
+    // seleção: no modo "Selecionar várias", ou com Ctrl/Shift + clique em qualquer tarefa
+    const row = e.target.closest('.row');
+    if (row && (state.selecting || e.ctrlKey || e.metaKey || e.shiftKey) && !e.target.closest('[data-act="status"],[data-act="open"],[data-act="link"]')) {
+      e.preventDefault();
+      return toggleSel(row.dataset.id, e.shiftKey);
+    }
     const btn = e.target.closest('[data-act]');
     if (!btn) return;
     const act = btn.dataset.act;
+    if (act === 'selAll') {
+      e.stopPropagation();
+      const ids = [...btn.closest('.card').querySelectorAll('.row:not(.done)')].map((r) => r.dataset.id);
+      const all = ids.every((id) => state.sel.has(id));
+      ids.forEach((id) => (all ? state.sel.delete(id) : state.sel.add(id)));
+      return updateSel();
+    }
+    if (act === 'docs') {
+      e.stopPropagation();
+      const g = btn.closest('.card');
+      const t = state.tasks.find((x) => x.id === g.querySelector('.row')?.dataset.id);
+      return openDocsPop((t?.docs || []).filter((d) => d.url !== t.copy), btn);
+    }
     if (act === 'boards') return openDrawer();
     if (act === 'folder') { e.stopPropagation(); return mon.openUrl(btn.dataset.url); }
     if (act === 'toggle') {
@@ -660,6 +793,8 @@ function wire() {
     if (act === 'status') { e.stopPropagation(); openStatusPop(t, btn); }
     if (act === 'done') {
       if (t.status.isDone) { e.stopPropagation(); return openStatusPop(t, btn); }
+      const prog = progressOpt(t);
+      if (isStart(t) && prog) return changeStatus(t, prog);
       const opt = (state.options[t.boardId] || []).find((o) => o.isDone);
       if (!opt) { e.stopPropagation(); return openStatusPop(t, btn); }
       changeStatus(t, opt);
@@ -667,10 +802,16 @@ function wire() {
   };
 
   document.addEventListener('click', (e) => {
-    if (!e.target.closest('#pop') && !e.target.closest('[data-act="status"]') && !e.target.closest('[data-act="done"]')) $('#pop').hidden = true;
+    if (!e.target.closest('#pop, [data-act="status"], [data-act="done"], [data-act="docs"], #selStatus')) $('#pop').hidden = true;
   });
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') { $('#pop').hidden = true; closeDrawer(); if (finishing) closeFinish(); else closeRemind(); }
+    if (e.key === 'Escape') {
+      if (!$('#pop').hidden) return ($('#pop').hidden = true);
+      closeDrawer();
+      if (finishing) closeFinish();
+      else if (!$('#remind').hidden) closeRemind();
+      else if (state.selecting) setSelecting(false);
+    }
     if (e.ctrlKey && e.key.toLowerCase() === 'r') { e.preventDefault(); load(); }
   });
   $('#list').addEventListener('scroll', () => ($('#pop').hidden = true));

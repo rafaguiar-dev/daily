@@ -25,6 +25,8 @@ if (!window.api) {
       id: String(++id), name, kind: 'sub', boardId: 'sb1', parentBoardId: 'b1', boardName: '| Produção de vídeos', statusCol: 'status',
       timeCol: 'numeric', linkCol: 'link', seconds: st === 'Feito' ? 170 + id * 13 : null, link: st === 'Feito' ? 'https://drive.google.com/x' : null, folder: 'https://drive.google.com/pasta', mockup: parent.id === 'p1' ? 'https://drive.google.com/mockup' : null,
       owners: name.includes('Lead') ? ['1', '2'] : ['1'], reviewers: name.includes('Kick') ? [] : ['3'],
+      docs: parent.id === 'p1' ? [{ name: 'Escrita Funil VSL', url: 'https://docs.google.com/document/d/a' }, { name: 'Escrita DMP', url: 'https://docs.google.com/document/d/b' }, { name: '[Call] Revisão DMP', url: 'https://docs.google.com/document/d/c' }] : parent.id === 'p2' ? [{ name: 'Briefing de edição', url: 'https://docs.google.com/document/d/d' }] : [],
+      copy: parent.id === 'p1' ? 'https://docs.google.com/document/d/a' : null,
       group: '', parent, date: day(d), status: { label: o.label, index: o.index, color: o.color, isDone: o.isDone }, url: null,
     };
   };
