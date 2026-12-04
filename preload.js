@@ -25,6 +25,8 @@ contextBridge.exposeInMainWorld('api', {
   setPrefs: (patch) => ipcRenderer.invoke('prefs:set', patch),
   onSound: on('alert:sound'),
   onAlert: on('alert:show'),
+  onRemind: on('remind:show'),
+  copyText: (text) => ipcRenderer.invoke('clip:write', text),
 
   // atualização pelo GitHub
   getUpdate: () => ipcRenderer.invoke('update:get'),

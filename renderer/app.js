@@ -182,13 +182,16 @@ function renderUpdated() {
   $('#updated').textContent = min < 1 ? 'Atualizado agora' : `Atualizado há ${min} min`;
 }
 
-function bar(list) {
+// barra do dia: o verde (feitas) cresce da esquerda; o resto mostra a cor do status de cada uma.
+// Tudo feito = barra toda verde. Dias que já passaram não têm barra.
+function bar(list, past = false) {
+  if (past) return '<div class="bar off"></div>';
   const pend = list.filter((t) => !t.status.isDone);
   if (!list.length) return '<div class="bar"></div>';
   const done = list.length - pend.length;
   const parts = pend.map((t) => `<i style="flex:1;background:${esc(t.status.color)}"></i>`);
-  if (done) parts.push(`<i style="flex:${done};background:var(--green);opacity:.5"></i>`);
-  return `<div class="bar">${parts.join('')}</div>`;
+  if (done) parts.unshift(`<i class="ok" style="flex:${done}"></i>`);
+  return `<div class="bar${pend.length ? '' : ' all-done'}">${parts.join('')}</div>`;
 }
 
 function renderStrip() {
@@ -209,14 +212,16 @@ function renderStrip() {
     const pend = list.filter((t) => !t.status.isDone).length;
     const done = list.length - pend;
     // passado: quantas você fez · hoje: feitas e as que faltam · futuro: só as que faltam
+    // hoje com tudo feito: "6 finalizadas" e embaixo "Todas concluídas!"
     const count =
       dI < tI ? `${done}<small>${done === 1 ? 'feita' : 'feitas'}</small>`
-      : dI === tI ? `${pend}<small>${pend === 1 ? 'falta' : 'faltam'}</small><em>${done} ${done === 1 ? 'feita' : 'feitas'}</em>`
+      : dI === tI && !pend && done ? `${done}<small>${done === 1 ? 'finalizada' : 'finalizadas'}</small><em class="all">Todas concluídas!</em>`
+      : dI === tI && done ? `${pend}<small>${pend === 1 ? 'falta' : 'faltam'}</small><em>${done} ${done === 1 ? 'feita' : 'feitas'}</em>`
       : `${pend}<small>a fazer</small>`;
     const cls = ['day', dI === tI && 'today', dI < tI && 'past', state.filter === dI && 'sel', !list.length && 'empty'].filter(Boolean).join(' ');
     html += `<button class="${cls}" data-day="${dI}">
       <span class="dow">${DOW[i]}${dI === tI ? ' · hoje' : ''}</span><span class="num">${d.getDate()} ${MES[d.getMonth()]}</span>
-      <span class="count">${count}</span>${bar(list)}</button>`;
+      <span class="count">${count}</span>${bar(list, dI < tI)}</button>`;
   }
   const next = all.filter(isNext);
   if (next.length) {
@@ -362,6 +367,7 @@ function render() {
   renderHello();
   renderStrip();
   renderList();
+  if (!$('#remind').hidden) renderRemind();
   $('#notice').textContent = state.errors.length ? `Alguns quadros não carregaram: ${state.errors.join(' | ')}` : '';
 }
 
@@ -664,7 +670,7 @@ function wire() {
     if (!e.target.closest('#pop') && !e.target.closest('[data-act="status"]') && !e.target.closest('[data-act="done"]')) $('#pop').hidden = true;
   });
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') { $('#pop').hidden = true; closeDrawer(); closeFinish(); }
+    if (e.key === 'Escape') { $('#pop').hidden = true; closeDrawer(); if (finishing) closeFinish(); else closeRemind(); }
     if (e.ctrlKey && e.key.toLowerCase() === 'r') { e.preventDefault(); load(); }
   });
   $('#list').addEventListener('scroll', () => ($('#pop').hidden = true));
@@ -844,6 +850,7 @@ async function loadAppPrefs() {
   const p = await mon.getPrefs();
   $('#prefSound').checked = p.sound;
   $('#prefAuto').checked = p.autostart;
+  $('#prefRemind').checked = p.remind !== false;
   $('#prefAuto').disabled = !p.packaged;
   $('#appVersion').textContent = 'v' + p.version;
   showUpdate(await mon.getUpdate());
@@ -866,6 +873,21 @@ function wireApp() {
   $('#testSound').onclick = chime;
   $('#prefSound').onchange = (e) => mon.setPrefs({ sound: e.target.checked });
   $('#prefAuto').onchange = (e) => mon.setPrefs({ autostart: e.target.checked });
+  $('#prefRemind').onchange = (e) => mon.setPrefs({ remind: e.target.checked });
+  $('#seeRemind').onclick = () => { closeDrawer(); openRemind(true); };
+  mon.onRemind(() => openRemind(false));
+  $('#remindShade').onclick = closeRemind;
+  $('#remindClose').onclick = closeRemind;
+  $('#remindList').onclick = (e) => {
+    const btn = e.target.closest('[data-act]');
+    const t = btn && findTask(btn.closest('[data-id]')?.dataset.id);
+    if (!t) return;
+    if (btn.dataset.act === 'finish') {
+      const opt = (state.options[t.boardId] || []).find((o) => o.isDone);
+      return opt ? changeStatus(t, opt) : openStatusPop(t, btn);
+    }
+    if (btn.dataset.act === 'warn') warnBoss(t);
+  };
 
   $('.devs').onclick = (e) => {
     const a = e.target.closest('a[data-url]');
@@ -877,6 +899,70 @@ function wireApp() {
   $('#updGo').onclick = () => mon.installUpdate();
   mon.onUpdateState(showUpdate);
   mon.getUpdate().then(showUpdate);
+}
+
+// ---------- lembrete das 18h: tarefas de hoje que ainda não foram finalizadas ----------
+const warnedKey = () => 'warned.' + iso(today0());
+const warned = () => new Set(JSON.parse(localStorage.getItem(warnedKey()) || '[]'));
+const todayOpen = () => state.tasks.filter((t) => t.date === iso(today0()) && !t.status.isDone);
+let remindIds = [];
+
+// gestor = quem criou a tarefa; se fui eu, quem criou a tarefa principal
+function bossOf(t) {
+  const me = String(state.me?.id || '');
+  const id = [t.creator, t.parentCreator].find((x) => x && x !== me);
+  return id ? { id, ...(state.people[id] || { name: 'Gestor' }) } : null;
+}
+
+function openRemind(manual) {
+  // guarda quem entrou na lista: as que forem finalizadas continuam aparecendo, riscadas
+  remindIds = todayOpen().map((t) => t.id);
+  if (!remindIds.length) return manual && toast('Nada aberto pra hoje. Dia fechado!');
+  for (const k of Object.keys(localStorage)) if (k.startsWith('warned.') && k !== warnedKey()) localStorage.removeItem(k);
+  renderRemind();
+  $('#remindShade').hidden = false;
+  $('#remind').hidden = false;
+}
+function closeRemind() {
+  $('#remindShade').hidden = true;
+  $('#remind').hidden = true;
+}
+function renderRemind() {
+  const list = remindIds.map(findTask).filter(Boolean);
+  const w = warned();
+  const open = list.filter((t) => !t.status.isDone && !w.has(t.id)).length;
+  $('#remindSub').textContent = open
+    ? `${open === 1 ? 'Falta 1 tarefa' : `Faltam ${open} tarefas`} de hoje. Finalize, ou avise o gestor pra pedir um novo prazo.`
+    : 'Tudo resolvido por hoje. Bom descanso!';
+  $('#remindList').innerHTML = list
+    .map((t) => {
+      const boss = bossOf(t);
+      const p = t.parent ? splitParent(t.parent.name) : null;
+      const st = t.status.isDone ? 'done' : w.has(t.id) ? 'warned' : '';
+      return `<li class="rm ${st}" data-id="${esc(t.id)}">
+        <div class="rm-txt"><b>${esc(t.name)}</b><small>${esc(p ? `${p.title}${p.sub ? ' · ' + p.sub : ''}` : t.boardName)}</small></div>
+        <div class="rm-boss">${boss ? `${avatarHTML(boss, 'Gestor')}<span>${esc(boss.name.split(/\s+/)[0])}</span>` : ''}</div>
+        <div class="rm-act">${
+          st === 'done' ? `<span class="rm-tag ok">${ICON.check}Finalizada</span>`
+          : `${st === 'warned' ? `<span class="rm-tag">Avisado</span>` : `<button class="btn ghost small" data-act="warn" title="Copia uma mensagem pronta e abre a tarefa no Monday">Avisar gestor</button>`}
+             <button class="btn primary small" data-act="finish">Finalizar</button>`
+        }</div>
+      </li>`;
+    })
+    .join('');
+}
+// copia uma mensagem pronta e abre a tarefa no Monday, pra colar nos comentários
+async function warnBoss(t) {
+  const boss = bossOf(t);
+  const p = t.parent ? splitParent(t.parent.name).title : '';
+  const msg = `${boss ? '@' + boss.name.split(/\s+/)[0] + ', ' : ''}a tarefa "${t.name}"${p ? ` (${p})` : ''} não vai dar pra entregar hoje. Consegue me passar um novo prazo?`;
+  await mon.copyText(msg);
+  if (t.url) mon.openUrl(t.url);
+  const w = warned();
+  w.add(t.id);
+  localStorage.setItem(warnedKey(), JSON.stringify([...w]));
+  renderRemind();
+  toast(t.url ? 'Mensagem copiada. Cole nos comentários da tarefa.' : 'Mensagem copiada.');
 }
 
 // ---------- tutorial do token (anima sozinho na tela de login) ----------

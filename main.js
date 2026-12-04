@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, Tray, Menu, Notification, shell, safeStorage } = require('electron');
+const { app, BrowserWindow, ipcMain, Tray, Menu, Notification, shell, safeStorage, clipboard } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const monday = require('./src/monday');
@@ -24,11 +24,12 @@ const session = { token: null, me: null, slug: null, sources: null, seen: null, 
 // ---------- arquivos locais (ficam em %APPDATA%\Daily e sobrevivem às atualizações) ----------
 const file = (name) => path.join(app.getPath('userData'), name);
 
+const DEFAULTS = { boards: [], sound: true, autostart: false, remind: true };
 function readConfig() {
   try {
-    return { boards: [], sound: true, autostart: false, ...JSON.parse(fs.readFileSync(file('config.json'), 'utf8')) };
+    return { ...DEFAULTS, ...JSON.parse(fs.readFileSync(file('config.json'), 'utf8')) };
   } catch {
-    return { boards: [], sound: true, autostart: false };
+    return { ...DEFAULTS };
   }
 }
 function writeConfig(patch) {
@@ -238,6 +239,36 @@ async function checkMentions() {
   }
 }
 
+// Às 18h: se ainda tem tarefa de hoje sem finalizar, lembra de finalizar ou de avisar o gestor.
+// Avisa uma vez por dia (e também se o app abrir depois das 18h).
+const REMIND_HOUR = 18;
+const dayIso = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+let reminding = false;
+async function checkEvening() {
+  const cfg = readConfig();
+  const today = dayIso();
+  if (!cfg.remind || reminding || new Date().getHours() < REMIND_HOUR || cfg.remindedOn === today || !session.me) return;
+  reminding = true;
+  try {
+    const data = await refresh(true);
+    if (!data?.tasks) return;
+    writeConfig({ remindedOn: today });
+    const left = data.tasks.filter((t) => t.date === today && !t.status.isDone);
+    if (!left.length) return;
+    alert({
+      title: left.length === 1 ? '1 tarefa de hoje ainda aberta' : `${left.length} tarefas de hoje ainda abertas`,
+      body: 'Finalize no Daily ou avise o gestor pra pedir um novo prazo.',
+      onClick: () => {
+        showWindow();
+        send('remind:show');
+      },
+    });
+    send('remind:show');
+  } finally {
+    reminding = false;
+  }
+}
+
 // ---------- dados ----------
 async function ensureLogin() {
   if (session.me) return true;
@@ -277,7 +308,7 @@ async function loadTasks() {
   await Promise.all([worker(), worker(), worker()]);
 
   // nome e foto de quem aparece nas tarefas (guarda pra não buscar de novo)
-  const ids = [...new Set(tasks.flatMap((t) => [...t.owners, ...t.reviewers]))];
+  const ids = [...new Set(tasks.flatMap((t) => [...t.owners, ...t.reviewers, t.creator, t.parentCreator].filter(Boolean)))];
   const missing = ids.filter((id) => !session.users[id]);
   if (missing.length) {
     try {
@@ -310,6 +341,7 @@ async function refresh(push = false) {
         updatedAt: Date.now(),
       };
       if (push) send('tasks:updated', session.last);
+      setTimeout(() => checkEvening().catch(() => {}), 0);
       return session.last;
     } catch (e) {
       const out = { loggedIn: Boolean(session.me), error: e.message, auth: e.code === 'AUTH' };
@@ -443,18 +475,21 @@ ipcMain.handle('win:state', () => ({ max: Boolean(win?.isMaximized()) }));
 // preferências do app
 ipcMain.handle('prefs:get', () => {
   const cfg = readConfig();
-  return { sound: cfg.sound, autostart: cfg.autostart, version: app.getVersion(), packaged: app.isPackaged };
+  return { sound: cfg.sound, autostart: cfg.autostart, remind: cfg.remind, version: app.getVersion(), packaged: app.isPackaged };
 });
 ipcMain.handle('prefs:set', (_e, patch) => {
   const clean = {};
   if (typeof patch?.sound === 'boolean') clean.sound = patch.sound;
+  if (typeof patch?.remind === 'boolean') clean.remind = patch.remind;
   if (typeof patch?.autostart === 'boolean') {
     clean.autostart = patch.autostart;
     if (app.isPackaged) app.setLoginItemSettings({ openAtLogin: patch.autostart, args: ['--hidden'] });
   }
   const cfg = writeConfig(clean);
-  return { sound: cfg.sound, autostart: cfg.autostart };
+  return { sound: cfg.sound, autostart: cfg.autostart, remind: cfg.remind };
 });
+
+ipcMain.handle('clip:write', (_e, text) => clipboard.writeText(String(text || '').slice(0, 2000)));
 
 // atualização
 ipcMain.handle('update:get', () => upd);
@@ -483,6 +518,7 @@ if (!app.requestSingleInstanceLock()) {
     createTray();
     setupUpdater();
     pollTimer = setInterval(() => refresh(true), POLL_MS);
+    setInterval(() => checkEvening().catch(() => {}), 60 * 1000);
   });
   app.on('before-quit', () => {
     quitting = true;

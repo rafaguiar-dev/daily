@@ -223,7 +223,7 @@ async function buildSources(token, boardIds) {
   return sources;
 }
 
-const ITEM_FIELDS = `id name group { title color } parent_item { id name group { title color } }
+const ITEM_FIELDS = `id name creator { id } group { title color } parent_item { id name creator { id } group { title color } }
   column_values(ids:$cols) { id text value
     ... on StatusValue { label index is_done }
     ... on DateValue { date }
@@ -258,6 +258,9 @@ function toTask(it, src, slug) {
     name: it.name,
     owners: ids(src.peopleCol),
     reviewers: src.reviewerCol ? ids(src.reviewerCol) : [],
+    // quem criou a tarefa (e a tarefa principal): é quem a gente chama de gestor
+    creator: it.creator?.id ? String(it.creator.id) : null,
+    parentCreator: it.parent_item?.creator?.id ? String(it.parent_item.creator.id) : null,
     kind: src.kind,
     boardId: src.boardId,
     parentBoardId: src.parentBoardId,
