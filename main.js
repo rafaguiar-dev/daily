@@ -333,7 +333,10 @@ const setUpd = (s) => {
 function installNow() {
   setUpd({ state: 'installing' });
   try {
-    if (win && !win.isVisible()) fs.writeFileSync(file('start-hidden'), '1');
+    // Volta escondido só se estava escondido de propósito (aberto com o Windows ou na bandeja).
+    // Na abertura a janela ainda pode não ter aparecido, então ali vale como o app foi aberto.
+    const hidden = upd.atStart ? startHidden : Boolean(win && !win.isVisible());
+    if (hidden) fs.writeFileSync(file('start-hidden'), '1');
   } catch {}
   setTimeout(() => {
     quitting = true;
