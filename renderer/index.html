@@ -21,13 +21,6 @@
     </defs>
   </svg>
 
-  <!-- Botões da janela (no lugar da barra do Windows) -->
-  <div id="winCtl" class="winctl">
-    <button id="wMin" title="Minimizar"><svg viewBox="0 0 12 12"><path d="M2 6.5h8" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg></button>
-    <button id="wMax" title="Maximizar"></button>
-    <button id="wClose" class="x" title="Fechar (o Daily continua na bandeja)"><svg viewBox="0 0 12 12"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg></button>
-  </div>
-
   <!-- Abertura: o D aparece e a bolinha pisca 2 vezes -->
   <div id="splash" class="splash" aria-hidden="true">
     <div class="splash-tile">
@@ -249,6 +242,14 @@
   <div id="updBar" class="upd-bar" hidden><span id="updText"></span><button id="updGo" class="btn primary small">Reiniciar agora</button></div>
   <div id="pop" class="pop" hidden></div>
   <div id="toast" class="toast"></div>
+
+  <!-- Botões da janela (no lugar da barra do Windows). Ficam no fim da página de propósito:
+       a área de arrastar a janela que vem depois cobriria os cliques. -->
+  <div id="winCtl" class="winctl">
+    <button id="wMin" title="Minimizar"><svg viewBox="0 0 12 12"><path d="M2 6.5h8" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg></button>
+    <button id="wMax" title="Maximizar"></button>
+    <button id="wClose" class="x" title="Fechar (o Daily continua na bandeja)"><svg viewBox="0 0 12 12"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg></button>
+  </div>
 
   <script src="demo.js"></script>
   <script src="app.js"></script>

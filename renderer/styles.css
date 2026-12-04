@@ -288,7 +288,7 @@ button.stat:hover { border-color: var(--acc); }
 
 /* ---------- configurações ---------- */
 .shade { position: fixed; inset: 0; background: rgba(10,14,30,.35); z-index: 40; backdrop-filter: blur(2px); }
-.drawer { position: fixed; top: 62px; right: 12px; bottom: 12px; width: 430px; max-width: 92vw; z-index: 41; border-radius: 22px;
+.drawer { position: fixed; top: 46px; right: 12px; bottom: 12px; width: 430px; max-width: 92vw; z-index: 41; border-radius: 22px;
   background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow-lg); display: flex; flex-direction: column; overflow: hidden; }
 .drawer > header { padding: 22px 24px 8px; }
 .drawer > header h2 { font-size: 19px; letter-spacing: -.02em; }
@@ -373,12 +373,12 @@ button.stat:hover { border-color: var(--acc); }
 /* ---------- janela sem a barra do Windows ---------- */
 .splash { -webkit-app-region: drag; }
 :is(.drawer, .modal, .pop, .shade, .upd-bar, .toast) { -webkit-app-region: no-drag; }
-.winctl { position: fixed; top: 16px; right: 16px; z-index: 120; display: flex; gap: 2px; -webkit-app-region: no-drag; }
-.winctl button { width: 40px; height: 36px; border: 0; border-radius: 11px; background: transparent; color: var(--muted); display: grid; place-items: center; transition: background .15s, color .15s; }
-.winctl button:hover { background: var(--surface); color: var(--text); box-shadow: var(--shadow); }
+.winctl { position: fixed; top: 0; right: 0; z-index: 120; display: flex; -webkit-app-region: no-drag; }
+.winctl button { width: 46px; height: 34px; border: 0; border-radius: 0; background: transparent; color: var(--muted); display: grid; place-items: center; transition: background .12s, color .12s; -webkit-app-region: no-drag; }
+.winctl button:hover { background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text); }
+.winctl button.x { border-top-right-radius: 8px; }
 .winctl button.x:hover { background: #e5484d; color: #fff; }
-.winctl svg { width: 12px; height: 12px; }
-:root[data-style="vidro"] .winctl button:hover:not(.x) { background: color-mix(in srgb, var(--surface) 70%, transparent); backdrop-filter: blur(12px); }
+.winctl svg { width: 11px; height: 11px; }
 
 /* atualização */
 .splash-msg { min-height: 18px; color: var(--muted); font-size: 13px; opacity: 0; transition: opacity .3s; }
