@@ -84,6 +84,49 @@ const progressOpt = (t) => {
 };
 const isLate = (t) => t.date && !t.status.isDone && t.date < iso(today0());
 
+// ---------- perfil: cada área tem seu jeito ----------
+// ADS: os hooks do mesmo AD viram uma tarefa só (com H1, H2, H3) e concluir não pede o tempo editado.
+const PROFILES = { 'ia-vsl': 'IA Creator · VSL', 'ia-ads': 'IA Creator · ADS', 'ed-vsl': 'Editor · VSL', 'ed-ads': 'Editor · ADS' };
+const profile = () => { const p = localStorage.getItem('profile'); return PROFILES[p] ? p : ''; };
+const isAds = () => profile().endsWith('-ads');
+const askTime = (t) => Boolean(t.timeCol) && !isAds();
+
+// "[ADS] Gerar IA: AD_01_H2_TM" -> AD "[ADS] Gerar IA: AD_01_TM", hook 2
+const HOOK_RE = /(\bAD[_\s-]*0*\d+)[_\s-]+H0*(\d{1,2})(?![0-9])/i;
+const hookOf = (t) => {
+  const m = t.name.match(HOOK_RE);
+  return m ? { n: Number(m[2]), key: `hk:${t.parent?.id || 'b' + t.boardId}:${t.name.replace(HOOK_RE, '$1')}` } : null;
+};
+state.hookGroups = new Map();
+// junta os hooks do mesmo AD (só no perfil ADS). O AD aparece se algum hook dele estiver na lista,
+// e mostra todos os hooks dele (feitos também), pra marcar H1, H2 e H3.
+function withHooks(items) {
+  if (!isAds()) return items;
+  const out = [];
+  const seen = new Set();
+  for (const t of items) {
+    const h = hookOf(t);
+    if (!h) { out.push(t); continue; }
+    if (seen.has(h.key)) continue;
+    seen.add(h.key);
+    const hooks = state.tasks.map((x) => ({ t: x, h: hookOf(x) })).filter((x) => x.h?.key === h.key).sort((a, b) => a.h.n - b.h.n);
+    if (hooks.length < 2) { out.push(t); continue; }
+    const g = { hookGroup: true, id: h.key, name: t.name.replace(HOOK_RE, '$1'), hooks: hooks.map((x) => ({ n: x.h.n, t: x.t })) };
+    g.tasks = g.hooks.map((x) => x.t);
+    g.date = g.tasks.filter((x) => !x.status.isDone).map((x) => x.date).filter(Boolean).sort()[0] || t.date;
+    state.hookGroups.set(g.id, g);
+    out.push(g);
+  }
+  return out;
+}
+// ids de tarefa por trás de uma linha (o AD agrupado vale pelos hooks que faltam)
+function rowTaskIds(id) {
+  const g = state.hookGroups.get(id);
+  if (!g) return [id];
+  const pend = g.tasks.filter((t) => !t.status.isDone);
+  return (pend.length ? pend : g.tasks).map((t) => t.id);
+}
+
 // ---------- utilidades ----------
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const natural = (a, b) => a.localeCompare(b, 'pt-BR', { numeric: true, sensitivity: 'base' });
@@ -250,7 +293,39 @@ function visibleTasksSearchOk(t) {
   return `${t.name} ${t.parent?.name || ''} ${t.boardName}`.toLowerCase().includes(q);
 }
 
+// AD com os hooks: um círculo pro AD todo e uma bolinha por hook (H1, H2, H3)
+function hookRowHTML(g, withContext) {
+  const tasks = g.tasks;
+  const first = tasks[0];
+  const pend = tasks.filter((t) => !t.status.isDone);
+  const allDone = !pend.length;
+  const due = dueInfo({ ...first, date: g.date, status: { isDone: allDone } });
+  const n = splitName(g.name);
+  const pp = first.parent ? splitParent(first.parent.name) : null;
+  const ctx = withContext && pp ? `<span class="ctx">${esc(pp.title)}${pp.sub ? ' · ' + esc(pp.sub) : ''}</span>` : '';
+  const starting = pend.filter((t) => isStart(t) && progressOpt(t)).length;
+  const tip = allDone ? 'Todos os hooks feitos' : starting ? `Começar os hooks (vão pra ${progressOpt(pend[0]).label})` : 'Concluir os hooks que faltam';
+  const same = tasks.every((t) => t.status.label === first.status.label);
+  const lead = pend.find((t) => isStart(t)) || pend[0] || first;
+  const pill = same ? first.status.label || 'Sem status' : `${tasks.length - pend.length}/${tasks.length} feitos`;
+  const chips = g.hooks.map(({ n: hn, t }) => {
+    const cls = t.status.isDone ? 'ok' : isDoing(t) ? 'doing' : '';
+    return `<button class="hk ${cls}" data-act="hook" data-hid="${esc(t.id)}" title="H${hn}: ${esc(t.status.label || 'Sem status')}">H${hn}</button>`;
+  }).join('');
+  const sel = pend.length && pend.every((t) => state.sel.has(t.id));
+  return `<li class="row hooks${allDone ? ' done' : ''}${!allDone && pend.every(isDoing) ? ' doing' : ''}${pend.some(isLate) ? ' is-late' : ''}${sel ? ' sel' : ''}" data-id="${esc(g.id)}">
+    <button class="check" data-act="done" title="${state.selecting ? 'Selecionar' : esc(tip)}">${ICON.check}</button>
+    <div class="name" title="${esc(g.name)}">${n.pre ? `<span class="pre">${esc(n.pre)}</span>` : ''}${esc(n.main)}<span class="hks">${chips}</span>${ctx}</div>
+    <span class="meta"></span>
+    <span class="people">${stackHTML(first.owners, 'Responsável')}${first.reviewers?.length ? `<span class="rev-sep"></span>${stackHTML(first.reviewers, 'Revisor')}` : ''}</span>
+    <span class="due ${due.cls}">${esc(due.txt)}</span>
+    <button class="pill" data-act="status" style="--c:${esc(lead.status.color)}">${esc(pill)}</button>
+    <button class="ext" data-act="open" title="Abrir no Monday">${ICON.ext}</button>
+  </li>`;
+}
+
 function rowHTML(t, withContext) {
+  if (t.hookGroup) return hookRowHTML(t, withContext);
   const due = dueInfo(t);
   const n = splitName(t.name);
   const ctx = withContext && t.parent ? `<span class="ctx">${esc(splitParent(t.parent.name).title)}${splitParent(t.parent.name).sub ? ' · ' + esc(splitParent(t.parent.name).sub) : ''}</span>` : '';
@@ -314,7 +389,7 @@ function renderByTask(list) {
           ${linksHTML(g)}
           <div class="progress">${ring(done, mine.length)}<div class="txt"><b>${done}/${mine.length}</b>feitas</div></div>
         </header>
-        <ul class="rows">${items.map((t) => rowHTML(t, false)).join('')}</ul>
+        <ul class="rows">${withHooks(items).map((t) => rowHTML(t, false)).join('')}</ul>
       </article>`;
     })
     .join('')}</div>`;
@@ -336,7 +411,7 @@ function renderByDay(list) {
     .map(
       (sec) => `<section class="day-section ${sec.cls}">
         <h3>${esc(sec.title)} <span>${esc(sec.sub)} · ${sec.items.length}</span></h3>
-        <article class="card"><ul class="rows">${[...sec.items].sort((a, b) => natural(a.parent?.name || '', b.parent?.name || '')).map((t) => rowHTML(t, true)).join('')}</ul></article>
+        <article class="card"><ul class="rows">${withHooks([...sec.items].sort((a, b) => natural(a.parent?.name || '', b.parent?.name || ''))).map((t) => rowHTML(t, true)).join('')}</ul></article>
       </section>`
     )
     .join('');
@@ -348,6 +423,7 @@ function renderList() {
     el.innerHTML = '<div class="cards"><div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div></div>';
     return;
   }
+  state.hookGroups = new Map();
   const list = visibleTasks();
   if (!list.length) {
     const anyWeek = weekTasks().length;
@@ -413,6 +489,7 @@ function apply(data) {
   state.errors = data.errors || [];
   state.updatedAt = data.updatedAt;
   showMain();
+  askProfile();
   if (data.needBoards) {
     $('#list').innerHTML = `<div class="empty-state"><h2>Escolha seus quadros</h2><p>Diga em quais quadros do Monday o app deve procurar suas tarefas.</p><button class="btn primary" data-act="boards">Escolher quadros</button></div>`;
     if ($('#drawer').hidden) openDrawer();
@@ -453,7 +530,7 @@ const findTask = (id) => state.tasks.find((t) => t.id === id);
 
 async function changeStatus(t, opt) {
   if (!t.statusCol) return toast('Esse quadro não tem coluna de status', true);
-  if (opt.isDone && !t.status.isDone && (t.timeCol || t.linkCol)) return openFinish(t, opt);
+  if (opt.isDone && !t.status.isDone && (askTime(t) || t.linkCol)) return openFinish(t, opt);
   const before = { ...t.status };
   t.status = { label: opt.label, index: opt.index, color: opt.color, isDone: opt.isDone };
   render();
@@ -482,15 +559,18 @@ function parseTime(txt) {
 const okUrl = (u) => /^https?:\/\/\S+\.\S+/i.test(String(u || '').trim());
 
 let finishing = null;
-function openFinish(t, opt) {
-  finishing = { t, opt };
+// list: uma tarefa ou os hooks de um AD (o mesmo link vai pra todos)
+function openFinish(t, opt, list = [t]) {
+  const time = list.length === 1 && askTime(t);
+  finishing = { t, opt, list, time, link: list.some((x) => x.linkCol) };
   const p = t.parent ? splitParent(t.parent.name) : null;
-  $('#finishTask').textContent = t.name;
+  const g = list.length > 1 && state.hookGroups.get(hookOf(t)?.key);
+  $('#finishTask').textContent = g ? `${g.name} · ${list.map((x) => 'H' + hookOf(x).n).join(', ')}` : t.name;
   $('#finishCtx').textContent = p ? `${p.title}${p.sub ? ' · ' + p.sub : ''}` : t.boardName;
-  $('#fTimeWrap').hidden = !t.timeCol;
-  $('#fLinkWrap').hidden = !t.linkCol;
+  $('#fTimeWrap').hidden = !time;
+  $('#fLinkWrap').hidden = !finishing.link;
   $('#fTime').value = t.seconds ? fmtSecs(t.seconds) : '';
-  $('#fLink').value = t.link || '';
+  $('#fLink').value = list.length === 1 ? t.link || '' : '';
   $('#fFolder').hidden = !t.folder;
   $('#fFolder').dataset.url = t.folder || '';
   $('#fMockup').hidden = !t.mockup;
@@ -500,7 +580,7 @@ function openFinish(t, opt) {
   updateFinish();
   $('#finishShade').hidden = false;
   $('#finish').hidden = false;
-  (t.timeCol ? $('#fTime') : $('#fLink')).focus();
+  (time ? $('#fTime') : $('#fLink')).focus();
 }
 function closeFinish() {
   finishing = null;
@@ -509,39 +589,41 @@ function closeFinish() {
 }
 function updateFinish() {
   if (!finishing) return;
-  const { t } = finishing;
   const secs = parseTime($('#fTime').value);
   const hint = $('#fTimeHint');
   if (secs === null) { hint.textContent = 'Ex.: 2:50 (min:seg), 3 (minutos) ou 170s'; hint.className = 'hint'; }
   else if (Number.isNaN(secs) || secs <= 0) { hint.textContent = 'Não entendi. Use 2:50, 3 ou 170s'; hint.className = 'hint bad'; }
   else { hint.textContent = `= ${secs} segundos`; hint.className = 'hint good'; }
   const url = $('#fLink').value.trim();
-  $('#fLinkHint').textContent = url && !okUrl(url) ? 'Cole o link inteiro (começando com https://)' : '';
-  const timeOk = !t.timeCol || (secs > 0 && !Number.isNaN(secs));
-  const linkOk = !t.linkCol || okUrl(url);
+  $('#fLinkHint').textContent = url && !okUrl(url) ? 'Cole o link inteiro (começando com https://)'
+    : finishing.list.length > 1 ? `O mesmo link vai pros ${finishing.list.length} hooks` : '';
+  const timeOk = !finishing.time || (secs > 0 && !Number.isNaN(secs));
+  const linkOk = !finishing.link || okUrl(url);
   $('#finishGo').disabled = !(timeOk && linkOk);
 }
 async function submitFinish(skip) {
   if (!finishing) return;
-  const { t, opt } = finishing;
-  const secs = skip ? null : parseTime($('#fTime').value);
+  const { opt, list, time } = finishing;
+  const secs = skip || !time ? null : parseTime($('#fTime').value);
   const url = skip ? '' : $('#fLink').value.trim();
   closeFinish();
-  const before = { status: { ...t.status }, seconds: t.seconds, link: t.link };
-  t.status = { label: opt.label, index: opt.index, color: opt.color, isDone: opt.isDone };
-  if (secs > 0) t.seconds = secs;
-  if (okUrl(url)) t.link = url;
-  render();
-  const res = await mon.finish({
-    boardId: t.boardId, itemId: t.id, statusCol: t.statusCol, index: opt.index,
-    timeCol: t.timeCol, seconds: secs, linkCol: t.linkCol, url: okUrl(url) ? url : '', linkText: t.name,
-  });
-  if (!res.ok) {
-    Object.assign(t, before);
-    render();
-    return toast(`Não deu pra concluir: ${res.error}`, true);
+  const jobs = list.map((t) => ({ t, before: { status: { ...t.status }, seconds: t.seconds, link: t.link } }));
+  for (const { t } of jobs) {
+    t.status = { label: opt.label, index: opt.index, color: opt.color, isDone: opt.isDone };
+    if (secs > 0) t.seconds = secs;
+    if (okUrl(url) && t.linkCol) t.link = url;
   }
-  toast(secs > 0 ? `Feita! Tempo: ${secs}s` : 'Feita!');
+  render();
+  let fail = 0;
+  for (const { t, before } of jobs) {
+    const res = await mon.finish({
+      boardId: t.boardId, itemId: t.id, statusCol: t.statusCol, index: opt.index,
+      timeCol: time ? t.timeCol : null, seconds: secs, linkCol: t.linkCol, url: okUrl(url) ? url : '', linkText: t.name,
+    });
+    if (!res.ok) { fail++; Object.assign(t, before); if (list.length === 1) { render(); return toast(`Não deu pra concluir: ${res.error}`, true); } }
+  }
+  if (fail) { render(); return toast(`${fail} não concluíram. Tenta de novo.`, true); }
+  toast(list.length > 1 ? `${list.length} hooks feitos!` : secs > 0 ? `Feita! Tempo: ${secs}s` : 'Feita!');
 }
 
 function placePop(pop, anchor, cls = '') {
@@ -583,6 +665,55 @@ function openStatusPop(t, anchor) {
   };
 }
 
+// círculo: "A iniciar" vai pra "Em andamento"; daí em diante conclui
+function stepTask(t, btn, e) {
+  if (t.status.isDone) { e.stopPropagation(); return openStatusPop(t, btn); }
+  const prog = progressOpt(t);
+  if (isStart(t) && prog) return changeStatus(t, prog);
+  const opt = (state.options[t.boardId] || []).find((o) => o.isDone);
+  if (!opt) { e.stopPropagation(); return openStatusPop(t, btn); }
+  changeStatus(t, opt);
+}
+
+// AD com hooks: bolinha H1/H2/H3 anda um hook; o círculo anda o AD todo
+function hookGroupAct(g, act, btn, e) {
+  const pend = g.tasks.filter((t) => !t.status.isDone);
+  if (act === 'hook') { const t = findTask(btn.dataset.hid); return t && stepTask(t, btn, e); }
+  if (act === 'open') { const t = g.tasks.find((x) => x.url); return t && mon.openUrl(t.url); }
+  if (act === 'status') { e.stopPropagation(); return openGroupStatusPop(g, btn); }
+  if (act !== 'done') return;
+  if (!pend.length) { e.stopPropagation(); return openGroupStatusPop(g, btn); }
+  const starting = pend.filter((t) => isStart(t) && progressOpt(t));
+  if (starting.length) return bulkStatus((t) => progressOpt(t), starting);
+  finishHooks(pend, btn, e);
+}
+function finishHooks(list, btn, e) {
+  const opt = (state.options[list[0].boardId] || []).find((o) => o.isDone);
+  if (!opt) { e?.stopPropagation(); return openGroupStatusPop({ tasks: list }, btn); }
+  if (list.some((t) => t.linkCol)) return openFinish(list[0], opt, list);
+  bulkStatus(() => opt, list);
+}
+function openGroupStatusPop(g, anchor) {
+  const t = g.tasks[0];
+  const opts = state.options[t.boardId] || [];
+  if (!opts.length) return toast('Não achei as opções de status desse quadro', true);
+  const pop = $('#pop');
+  pop.innerHTML = opts
+    .map((o) => `<button data-index="${o.index}" class="${g.tasks.every((x) => Number(x.status.index) === o.index) ? 'cur' : ''}" style="--c:${esc(o.color)}">${esc(o.label)}</button>`)
+    .join('') + `<small class="pop-note">Muda os ${g.tasks.length} hooks juntos.</small>`;
+  placePop(pop, anchor);
+  pop.onclick = (ev) => {
+    const b = ev.target.closest('button');
+    if (!b) return;
+    pop.hidden = true;
+    const opt = opts.find((o) => o.index === Number(b.dataset.index));
+    if (!opt) return;
+    const todo = g.tasks.filter((x) => Number(x.status.index) !== opt.index);
+    if (opt.isDone) return finishHooks(todo.filter((x) => !x.status.isDone), anchor);
+    bulkStatus(() => opt, todo);
+  };
+}
+
 // ---------- selecionar várias e mudar o status de todas ----------
 function setSelecting(on) {
   state.selecting = on;
@@ -595,15 +726,19 @@ function toggleSel(id, range) {
   const ids = [...document.querySelectorAll('#list .row')].map((r) => r.dataset.id);
   if (range && state.lastSel && ids.includes(state.lastSel)) {
     const [a, b] = [ids.indexOf(state.lastSel), ids.indexOf(id)].sort((x, y) => x - y);
-    ids.slice(a, b + 1).forEach((x) => state.sel.add(x));
-  } else state.sel.has(id) ? state.sel.delete(id) : state.sel.add(id);
+    ids.slice(a, b + 1).flatMap(rowTaskIds).forEach((x) => state.sel.add(x));
+  } else {
+    const tids = rowTaskIds(id);
+    const all = tids.every((x) => state.sel.has(x));
+    tids.forEach((x) => (all ? state.sel.delete(x) : state.sel.add(x)));
+  }
   state.lastSel = id;
   updateSel();
 }
 // atualiza só as marcas e a barra, sem redesenhar a lista
 function updateSel() {
   for (const id of [...state.sel]) if (!findTask(id)) state.sel.delete(id);
-  document.querySelectorAll('#list .row').forEach((r) => r.classList.toggle('sel', state.sel.has(r.dataset.id)));
+  document.querySelectorAll('#list .row').forEach((r) => r.classList.toggle('sel', rowTaskIds(r.dataset.id).every((x) => state.sel.has(x))));
   document.body.classList.toggle('selecting', state.selecting);
   $('#selMode').classList.toggle('on', state.selecting);
   const n = state.sel.size;
@@ -628,11 +763,12 @@ function openBulkPop(anchor) {
     bulkStatus((t) => (state.options[t.boardId] || []).find((o) => o.label.toLowerCase() === label));
   };
 }
-async function bulkStatus(pick) {
-  const jobs = [...state.sel].map(findTask).filter(Boolean).map((t) => ({ t, opt: pick(t), before: { ...t.status } })).filter((j) => j.opt && j.opt.index !== Number(j.t.status.index));
+async function bulkStatus(pick, only = null) {
+  const list = only || [...state.sel].map(findTask).filter(Boolean);
+  const jobs = list.map((t) => ({ t, opt: pick(t), before: { ...t.status } })).filter((j) => j.opt && j.opt.index !== Number(j.t.status.index));
   if (!jobs.length) return toast('Nada pra mudar nessas');
   for (const j of jobs) j.t.status = { label: j.opt.label, index: j.opt.index, color: j.opt.color, isDone: j.opt.isDone };
-  state.sel.clear();
+  if (!only) state.sel.clear();
   render();
   let fail = 0;
   const queue = [...jobs];
@@ -757,7 +893,7 @@ function wire() {
   $('#list').onclick = (e) => {
     // seleção: no modo "Selecionar várias", ou com Ctrl/Shift + clique em qualquer tarefa
     const row = e.target.closest('.row');
-    if (row && (state.selecting || e.ctrlKey || e.metaKey || e.shiftKey) && !e.target.closest('[data-act="status"],[data-act="open"],[data-act="link"]')) {
+    if (row && (state.selecting || e.ctrlKey || e.metaKey || e.shiftKey) && !e.target.closest('[data-act="status"],[data-act="open"],[data-act="link"],[data-act="hook"]')) {
       e.preventDefault();
       return toggleSel(row.dataset.id, e.shiftKey);
     }
@@ -766,7 +902,7 @@ function wire() {
     const act = btn.dataset.act;
     if (act === 'selAll') {
       e.stopPropagation();
-      const ids = [...btn.closest('.card').querySelectorAll('.row:not(.done)')].map((r) => r.dataset.id);
+      const ids = [...btn.closest('.card').querySelectorAll('.row:not(.done)')].flatMap((r) => rowTaskIds(r.dataset.id));
       const all = ids.every((id) => state.sel.has(id));
       ids.forEach((id) => (all ? state.sel.delete(id) : state.sel.add(id)));
       return updateSel();
@@ -774,7 +910,7 @@ function wire() {
     if (act === 'docs') {
       e.stopPropagation();
       const g = btn.closest('.card');
-      const t = state.tasks.find((x) => x.id === g.querySelector('.row')?.dataset.id);
+      const t = findTask(rowTaskIds(g.querySelector('.row')?.dataset.id)[0]);
       return openDocsPop((t?.docs || []).filter((d) => d.url !== t.copy), btn);
     }
     if (act === 'boards') return openDrawer();
@@ -786,27 +922,23 @@ function wire() {
       btn.closest('.card').classList.toggle('closed');
       return;
     }
+    const g = state.hookGroups.get(btn.closest('.row')?.dataset.id);
+    if (g) return hookGroupAct(g, act, btn, e);
     const t = findTask(btn.closest('.row')?.dataset.id);
     if (!t) return;
     if (act === 'open' && t.url) mon.openUrl(t.url);
     if (act === 'link' && t.link) mon.openUrl(t.link);
     if (act === 'status') { e.stopPropagation(); openStatusPop(t, btn); }
-    if (act === 'done') {
-      if (t.status.isDone) { e.stopPropagation(); return openStatusPop(t, btn); }
-      const prog = progressOpt(t);
-      if (isStart(t) && prog) return changeStatus(t, prog);
-      const opt = (state.options[t.boardId] || []).find((o) => o.isDone);
-      if (!opt) { e.stopPropagation(); return openStatusPop(t, btn); }
-      changeStatus(t, opt);
-    }
+    if (act === 'done') stepTask(t, btn, e);
   };
 
   document.addEventListener('click', (e) => {
-    if (!e.target.closest('#pop, [data-act="status"], [data-act="done"], [data-act="docs"], #selStatus')) $('#pop').hidden = true;
+    if (!e.target.closest('#pop, [data-act="status"], [data-act="done"], [data-act="hook"], [data-act="docs"], #selStatus')) $('#pop').hidden = true;
   });
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
       if (!$('#pop').hidden) return ($('#pop').hidden = true);
+      if (!$('#profileAsk').hidden) return closeProfileAsk();
       closeDrawer();
       if (finishing) closeFinish();
       else if (!$('#remind').hidden) closeRemind();
@@ -1001,8 +1133,42 @@ const MAX_ICON = '<svg viewBox="0 0 12 12"><rect x="2.5" y="2.5" width="7" heigh
 const RESTORE_ICON = '<svg viewBox="0 0 12 12"><rect x="2" y="4" width="6" height="6" rx="1.3" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M4.5 2.5h4a1.5 1.5 0 0 1 1.5 1.5v4" fill="none" stroke="currentColor" stroke-width="1.3"/></svg>';
 const setMaxIcon = (max) => { $('#wMax').innerHTML = max ? RESTORE_ICON : MAX_ICON; $('#wMax').title = max ? 'Restaurar' : 'Maximizar'; };
 
+function drawProfile() {
+  const p = profile();
+  document.querySelectorAll('[data-profile]').forEach((b) => b.classList.toggle('on', b.dataset.profile === p));
+  $('#profileNote').textContent = !p ? 'Escolha a sua área pra o Daily se ajustar.'
+    : isAds() ? 'ADS: os hooks do mesmo AD viram uma tarefa só (marque H1, H2, H3) e concluir pede só o link.'
+    : 'VSL: cada tarefa aparece sozinha e concluir pede o tempo editado e o link.';
+}
+function setProfile(p) {
+  localStorage.setItem('profile', p);
+  localStorage.setItem('profileAsked', '1');
+  drawProfile();
+  render();
+}
+// primeira vez: pergunta o perfil (dá pra trocar nas configurações)
+function askProfile() {
+  if (profile() || localStorage.getItem('profileAsked')) return;
+  $('#profileShade').hidden = false;
+  $('#profileAsk').hidden = false;
+}
+function closeProfileAsk() {
+  localStorage.setItem('profileAsked', '1');
+  $('#profileShade').hidden = true;
+  $('#profileAsk').hidden = true;
+}
+
 function wireApp() {
   setMaxIcon(false);
+  drawProfile();
+  document.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-profile]');
+    if (!b) return;
+    setProfile(b.dataset.profile);
+    if (!$('#profileAsk').hidden) { closeProfileAsk(); toast(`Perfil: ${PROFILES[b.dataset.profile]}`); }
+  });
+  $('#profileLater').onclick = closeProfileAsk;
+  $('#profileShade').onclick = closeProfileAsk;
   $('#wMin').onclick = () => mon.winMin();
   $('#wMax').onclick = () => mon.winMax();
   $('#wClose').onclick = () => mon.winClose();

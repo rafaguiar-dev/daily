@@ -530,3 +530,23 @@ body.selecting .row.sel .check svg { opacity: 1; color: #fff; }
 .sel-x:hover { color: var(--text); }
 body.selecting #list { padding-bottom: 80px; }
 body.selecting .toast { bottom: 84px; }
+
+/* perfil */
+.profiles { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.profiles button { display: grid; gap: 2px; text-align: left; padding: 10px 12px; border-radius: 14px; background: var(--surface-2); border: 1px solid var(--line-2); color: var(--text); }
+.profiles button b { font-size: 13.5px; }
+.profiles button small { font-size: 11px; font-weight: 700; letter-spacing: .08em; color: var(--muted); }
+.profiles button:hover { border-color: var(--acc); }
+.profiles button.on { border-color: var(--acc); background: var(--acc-soft); }
+.profiles button.on small { color: var(--acc); }
+.profiles.big button { padding: 16px; }
+.profiles.big button b { font-size: 15px; }
+.modal.profile-ask { z-index: 43; width: 440px; }
+#profileShade { z-index: 42; }
+
+/* AD com hooks: H1 H2 H3 */
+.row .name .hks { display: inline-flex; gap: 4px; margin-left: 8px; vertical-align: 1px; }
+.hk { border: 1.5px solid var(--faint); background: transparent; color: var(--muted); font-size: 10.5px; font-weight: 700; padding: 1px 7px; border-radius: 999px; line-height: 1.4; }
+.hk:hover { border-color: var(--acc); color: var(--acc); }
+.hk.doing { border-color: var(--acc); color: var(--acc); background: color-mix(in srgb, var(--acc) 14%, transparent); }
+.hk.ok { border-color: var(--ok); background: var(--ok); color: #fff; }

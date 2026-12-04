@@ -17,6 +17,7 @@ if (!window.api) {
   };
   const P1 = { id: 'p1', name: 'Funil 2 | Produto Azul | Vídeo de vendas v3 | BR | Loja | Parceiro X', group: 'Em produção COPY' };
   const P2 = { id: 'p2', name: 'Funil 1 | Produto Verde | Anúncio de 30s | US | Loja | HUB', group: 'Em produção AV' };
+  const P4 = { id: 'p4', name: 'Funil 1 | Produto Azul | Anúncios | UK | Loja', group: 'Em produção de Copy' };
   const P3 = { id: 'p3', name: 'Funil 1 | Produto Lilás | Vídeo curto | UK | tradução V1', group: 'Em produção AV' };
   let id = 0;
   const mk = (parent, name, d, st) => {
@@ -42,6 +43,9 @@ if (!window.api) {
     mk(P2, 'Revisão final', 2, 'A iniciar'),
     mk(P3, 'Tradução UK', -4, 'Em andamento'),
     mk(P3, 'Gerar IA: Lead 1', 3, 'A iniciar'),
+    ...['AD_01_H1_TM', 'AD_01_H2_TM', 'AD_01_H3_TM'].map((n, i) => mk(P4, `[ADS] Gerar IA: ${n}`, 0, i === 0 ? 'Feito' : i === 1 ? 'Em andamento' : 'A iniciar')),
+    ...['AD_02_H1_TM', 'AD_02_H2_TM', 'AD_02_H3_TM'].map((n) => mk(P4, `[ADS] Gerar IA: ${n}`, 1, 'A iniciar')),
+    mk(P4, '[ADS] Copy Remessa', 0, 'Em andamento'),
   ];
   const people = { 1: { name: 'Você', photo: null }, 2: { name: 'Bia Lima', photo: null }, 3: { name: 'Caio Reis', photo: null } };
   const data = () => ({ loggedIn: true, me: { id: '1', name: 'Você', photo: null }, tasks, options: { sb1: opts }, people, errors: [], updatedAt: Date.now() });

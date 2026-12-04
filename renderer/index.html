@@ -147,6 +147,17 @@
     </header>
     <div class="drawer-body">
       <section class="set">
+        <h3>Seu perfil</h3>
+        <div class="profiles">
+          <button data-profile="ia-vsl"><b>IA Creator</b><small>VSL</small></button>
+          <button data-profile="ia-ads"><b>IA Creator</b><small>ADS</small></button>
+          <button data-profile="ed-vsl"><b>Editor</b><small>VSL</small></button>
+          <button data-profile="ed-ads"><b>Editor</b><small>ADS</small></button>
+        </div>
+        <p class="muted tiny" id="profileNote"></p>
+      </section>
+
+      <section class="set">
         <h3>Aparência</h3>
         <div class="set-row">
           <span>Estilo</span>
@@ -250,6 +261,23 @@
   </div>
 
   <!-- Lembrete das 18h -->
+  <div id="profileShade" class="shade" hidden></div>
+  <div id="profileAsk" class="modal profile-ask" hidden role="dialog" aria-modal="true" aria-labelledby="profileTitle">
+    <div class="remind-body">
+      <div class="modal-head">
+        <h2 id="profileTitle">Qual é o seu perfil?</h2>
+        <p class="muted tiny">O Daily muda um pouco pra cada área. Dá pra trocar depois nas configurações.</p>
+      </div>
+      <div class="profiles big">
+        <button data-profile="ia-vsl"><b>IA Creator</b><small>VSL</small></button>
+        <button data-profile="ia-ads"><b>IA Creator</b><small>ADS</small></button>
+        <button data-profile="ed-vsl"><b>Editor</b><small>VSL</small></button>
+        <button data-profile="ed-ads"><b>Editor</b><small>ADS</small></button>
+      </div>
+      <div class="modal-foot"><div class="spacer"></div><button type="button" id="profileLater" class="btn ghost">Depois</button></div>
+    </div>
+  </div>
+
   <div id="remindShade" class="shade" hidden></div>
   <div id="remind" class="modal remind" hidden role="dialog" aria-modal="true" aria-labelledby="remindTitle">
     <div class="remind-body">
