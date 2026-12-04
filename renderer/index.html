@@ -203,7 +203,11 @@
 
       <section class="set">
         <h3>Quadros</h3>
-        <p class="muted">Marque onde você costuma ter tarefas. O app busca as suas (e as subtarefas) só nesses.</p>
+        <div class="set-row">
+          <span>Todos os quadros <small class="muted">(inclusive os novos, como os de afiliados)</small></span>
+          <label class="switch"><input type="checkbox" id="allBoards"><span></span></label>
+        </div>
+        <p class="muted" id="boardsHelp">Marque onde você costuma ter tarefas. O app busca as suas (e as subtarefas) só nesses.</p>
         <input id="boardSearch" class="input" type="search" placeholder="Buscar quadro">
         <div id="boardList" class="board-list"></div>
       </section>

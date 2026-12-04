@@ -24,7 +24,7 @@ const session = { token: null, me: null, slug: null, sources: null, seen: null, 
 // ---------- arquivos locais (ficam em %APPDATA%\Daily e sobrevivem às atualizações) ----------
 const file = (name) => path.join(app.getPath('userData'), name);
 
-const DEFAULTS = { boards: [], sound: true, autostart: false, remind: true };
+const DEFAULTS = { boards: [], allBoards: false, sound: true, autostart: false, remind: true };
 function readConfig() {
   try {
     return { ...DEFAULTS, ...JSON.parse(fs.readFileSync(file('config.json'), 'utf8')) };
@@ -286,8 +286,18 @@ async function ensureLogin() {
 
 async function loadTasks() {
   const cfg = readConfig();
-  if (!cfg.boards.length) return { tasks: [], options: {}, errors: [], needBoards: true };
-  if (!session.sources) session.sources = await monday.buildSources(session.token, cfg.boards);
+  // "Todos os quadros": pega a lista a cada busca, pra quadro novo (ex.: de afiliados) entrar sozinho.
+  // Quadro com "inativo" no nome fica de fora (é antigo e pesado).
+  const boardIds = cfg.allBoards
+    ? (await monday.listBoards(session.token)).filter((b) => !/inativ/i.test(b.name)).map((b) => String(b.id))
+    : cfg.boards;
+  if (!boardIds.length) return { tasks: [], options: {}, errors: [], needBoards: true };
+  const key = [...boardIds].sort().join(',');
+  if (!session.sources || session.sourcesKey !== key) {
+    if (session.sources) session.seen = null; // quadro novo: não apita pelas tarefas antigas dele
+    session.sources = await monday.buildSources(session.token, boardIds);
+    session.sourcesKey = key;
+  }
 
   const tasks = [];
   const errors = [];
@@ -305,7 +315,7 @@ async function loadTasks() {
       }
     }
   };
-  await Promise.all([worker(), worker(), worker()]);
+  await Promise.all([worker(), worker(), worker(), worker(), worker()]);
 
   // nome e foto de quem aparece nas tarefas (guarda pra não buscar de novo)
   const ids = [...new Set(tasks.flatMap((t) => [...t.owners, ...t.reviewers]))];
@@ -429,11 +439,12 @@ ipcMain.handle('auth:logout', () => {
 
 ipcMain.handle('boards:list', async () => {
   if (!(await ensureLogin())) return { boards: [], selected: [] };
-  return { boards: await monday.listBoards(session.token), selected: readConfig().boards };
+  const cfg = readConfig();
+  return { boards: await monday.listBoards(session.token), selected: cfg.boards, all: cfg.allBoards };
 });
 
-ipcMain.handle('boards:save', (_e, ids) => {
-  writeConfig({ boards: ids.map(String) });
+ipcMain.handle('boards:save', (_e, ids, all = false) => {
+  writeConfig({ boards: ids.map(String), allBoards: Boolean(all) });
   session.sources = null;
   session.seen = null;
   return { ok: true };

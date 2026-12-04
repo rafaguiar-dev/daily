@@ -107,6 +107,12 @@ const colsQuery = (field) =>
 
 async function boardsWithColumns(token, ids) {
   if (!ids.length) return [];
+  // a API devolve no máximo 100 quadros por vez
+  if (ids.length > 50) {
+    const out = [];
+    for (let i = 0; i < ids.length; i += 50) out.push(...(await boardsWithColumns(token, ids.slice(i, i + 50))));
+    return out;
+  }
   let d;
   let field = 'settings_str';
   try {

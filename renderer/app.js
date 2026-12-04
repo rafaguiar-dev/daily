@@ -787,15 +787,19 @@ async function bulkStatus(pick, only = null) {
 // ---------- quadros ----------
 let boardsCache = [];
 let boardSel = new Set();
+let boardAll = false;
+const inactive = (b) => /inativ/i.test(b.name);
 async function openDrawer() {
   $('#shade').hidden = false;
   $('#drawer').hidden = false;
   loadAppPrefs();
   $('#boardList').innerHTML = '<p class="muted" style="padding:10px">Carregando quadros…</p>';
   try {
-    const { boards, selected } = await mon.listBoards();
+    const { boards, selected, all } = await mon.listBoards();
     boardsCache = boards;
     boardSel = new Set(selected);
+    boardAll = Boolean(all);
+    $('#allBoards').checked = boardAll;
     drawBoards();
   } catch (e) {
     $('#boardList').innerHTML = `<p class="error" style="padding:10px">${esc(e.message)}</p>`;
@@ -803,6 +807,11 @@ async function openDrawer() {
 }
 function drawBoards() {
   const sel = boardSel;
+  const all = boardAll;
+  $('#boardList').classList.toggle('all', all);
+  $('#boardsHelp').textContent = all
+    ? 'O app olha todos os quadros, até os que você não costuma abrir. Fica um pouco mais lento pra carregar. Quadro com "inativo" no nome fica de fora.'
+    : 'Marque onde você costuma ter tarefas. O app busca as suas (e as subtarefas) só nesses.';
   const q = $('#boardSearch').value.trim().toLowerCase();
   const byWs = new Map();
   for (const b of boardsCache) {
@@ -815,7 +824,7 @@ function drawBoards() {
       .map(
         ([ws, list]) =>
           `<h4>${esc(ws || 'Principal')}</h4>` +
-          list.map((b) => `<label class="board-item"><input type="checkbox" value="${esc(b.id)}" ${sel.has(b.id) ? 'checked' : ''}>${esc(b.name)}</label>`).join('')
+          list.map((b) => `<label class="board-item"><input type="checkbox" value="${esc(b.id)}" ${(all ? !inactive(b) : sel.has(b.id)) ? 'checked' : ''}${all ? ' disabled' : ''}>${esc(b.name)}</label>`).join('')
       )
       .join('') || '<p class="muted" style="padding:10px">Nenhum quadro encontrado.</p>';
 }
@@ -949,6 +958,7 @@ function wire() {
   $('#list').addEventListener('scroll', () => ($('#pop').hidden = true));
 
   $('#boardSearch').oninput = () => drawBoards();
+  $('#allBoards').onchange = (e) => { boardAll = e.target.checked; drawBoards(); };
   $('#boardList').onchange = (e) => {
     if (e.target.type !== 'checkbox') return;
     e.target.checked ? boardSel.add(e.target.value) : boardSel.delete(e.target.value);
@@ -957,8 +967,8 @@ function wire() {
   $('#cancelBoards').onclick = closeDrawer;
   $('#saveBoards').onclick = async () => {
     const ids = [...boardSel];
-    if (!ids.length) return toast('Marque pelo menos um quadro', true);
-    await mon.saveBoards(ids);
+    if (!ids.length && !boardAll) return toast('Marque pelo menos um quadro', true);
+    await mon.saveBoards(ids, boardAll);
     closeDrawer();
     state.updatedAt = null;
     load();

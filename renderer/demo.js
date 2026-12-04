@@ -63,6 +63,7 @@ if (!window.api) {
         { id: 'b3', name: '| Demandas: Design', workspace: 'Minha empresa' },
       ],
       selected: ['b1'],
+      all: false,
     }),
     saveBoards: async () => ({ ok: true }),
     setStatus: async () => ({ ok: true }),

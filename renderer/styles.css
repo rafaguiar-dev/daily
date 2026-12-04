@@ -559,3 +559,4 @@ body.selecting .toast { bottom: 84px; }
 .profiles button.on .pi { background: var(--acc); color: #fff; }
 .profiles.big button .pi { width: 40px; height: 40px; border-radius: 13px; }
 .profiles.big button .pi > svg { width: 21px; height: 21px; }
+.board-list.all .board-item { opacity: .6; cursor: default; }

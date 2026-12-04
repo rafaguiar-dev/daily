@@ -7,7 +7,7 @@ contextBridge.exposeInMainWorld('api', {
   login: (token) => ipcRenderer.invoke('auth:login', token),
   logout: () => ipcRenderer.invoke('auth:logout'),
   listBoards: () => ipcRenderer.invoke('boards:list'),
-  saveBoards: (ids) => ipcRenderer.invoke('boards:save', ids),
+  saveBoards: (ids, all) => ipcRenderer.invoke('boards:save', ids, all),
   setStatus: (args) => ipcRenderer.invoke('tasks:setStatus', args),
   finish: (args) => ipcRenderer.invoke('tasks:finish', args),
   openUrl: (url) => ipcRenderer.invoke('open:url', url),
