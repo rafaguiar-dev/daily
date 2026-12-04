@@ -1,0 +1,64 @@
+{
+  "name": "daily-monday",
+  "productName": "Daily",
+  "version": "0.2.0",
+  "private": true,
+  "description": "Daily: suas tarefas do Monday, num app simples que fica aberto.",
+  "author": "Rafael Aguiar",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/rafaguiar-dev/daily.git"
+  },
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "icone": "electron scripts/icone.js",
+    "dist": "electron-builder --win nsis --publish never",
+    "publicar": "node scripts/publicar.js"
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.11"
+  },
+  "devDependencies": {
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "com.rafaguiar.daily",
+    "productName": "Daily",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "src/**/*",
+      "renderer/**/*",
+      "package.json"
+    ],
+    "win": {
+      "target": "nsis",
+      "icon": "build/icon.ico"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "runAfterFinish": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Daily",
+      "deleteAppDataOnUninstall": false,
+      "artifactName": "Daily-Setup-${version}.${ext}"
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "rafaguiar-dev",
+        "repo": "daily",
+        "releaseType": "release"
+      }
+    ]
+  }
+}

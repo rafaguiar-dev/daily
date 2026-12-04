@@ -1,0 +1,489 @@
+const { app, BrowserWindow, ipcMain, Tray, Menu, Notification, shell, safeStorage } = require('electron');
+const path = require('path');
+const fs = require('fs');
+const monday = require('./src/monday');
+const { drawIcon } = require('./src/icon');
+
+let autoUpdater = null;
+try {
+  ({ autoUpdater } = require('electron-updater'));
+} catch {}
+
+const POLL_MS = 2 * 60 * 1000;
+const UPDATE_EVERY_MS = 4 * 60 * 60 * 1000;
+const APP_ID = 'com.rafaguiar.daily';
+
+let win = null;
+let tray = null;
+let quitting = false;
+let pollTimer = null;
+let startHidden = process.argv.includes('--hidden');
+
+const session = { token: null, me: null, slug: null, sources: null, seen: null, last: null, users: {} };
+
+// ---------- arquivos locais (ficam em %APPDATA%\Daily e sobrevivem às atualizações) ----------
+const file = (name) => path.join(app.getPath('userData'), name);
+
+function readConfig() {
+  try {
+    return { boards: [], sound: true, autostart: false, ...JSON.parse(fs.readFileSync(file('config.json'), 'utf8')) };
+  } catch {
+    return { boards: [], sound: true, autostart: false };
+  }
+}
+function writeConfig(patch) {
+  const cfg = { ...readConfig(), ...patch };
+  fs.mkdirSync(path.dirname(file('config.json')), { recursive: true });
+  fs.writeFileSync(file('config.json'), JSON.stringify(cfg, null, 2));
+  return cfg;
+}
+
+function envToken() {
+  try {
+    const txt = fs.readFileSync(path.join(__dirname, '.env'), 'utf8');
+    const m = txt.match(/^\s*MONDAY_TOKEN\s*=\s*(.+?)\s*$/m);
+    return m ? m[1].replace(/^["']|["']$/g, '') : null;
+  } catch {
+    return null;
+  }
+}
+
+const canEncrypt = async () =>
+  safeStorage.isAsyncEncryptionAvailable ? await safeStorage.isAsyncEncryptionAvailable() : safeStorage.isEncryptionAvailable();
+
+async function loadToken() {
+  try {
+    if (fs.existsSync(file('token.bin'))) {
+      const buf = fs.readFileSync(file('token.bin'));
+      if (!(await canEncrypt())) return buf.toString('utf8');
+      if (safeStorage.decryptStringAsync) {
+        const r = await safeStorage.decryptStringAsync(buf);
+        return typeof r === 'string' ? r : r.result;
+      }
+      return safeStorage.decryptString(buf);
+    }
+  } catch {}
+  return envToken();
+}
+
+async function saveToken(token) {
+  let data = Buffer.from(token, 'utf8');
+  if (await canEncrypt()) {
+    data = safeStorage.encryptStringAsync ? await safeStorage.encryptStringAsync(token) : safeStorage.encryptString(token);
+  }
+  fs.writeFileSync(file('token.bin'), data);
+}
+
+// Antes o app se chamava "Minha Semana": traz o login e os quadros de lá.
+// O "Local State" guarda a chave que abre o token, então vai junto. Roda antes do app ficar pronto.
+function migrateOldData() {
+  const oldDir = path.join(app.getPath('appData'), 'Minha Semana');
+  try {
+    if (!fs.existsSync(path.join(oldDir, 'token.bin')) || fs.existsSync(file('token.bin'))) return;
+    fs.mkdirSync(app.getPath('userData'), { recursive: true });
+    for (const name of ['Local State', 'token.bin', 'config.json']) {
+      const from = path.join(oldDir, name);
+      if (fs.existsSync(from)) fs.copyFileSync(from, file(name));
+    }
+  } catch {}
+}
+
+// Depois de uma atualização feita com o app escondido, volta escondido.
+function consumeHiddenFlag() {
+  try {
+    if (fs.existsSync(file('start-hidden'))) {
+      fs.rmSync(file('start-hidden'), { force: true });
+      startHidden = true;
+    }
+  } catch {}
+}
+
+const trayIcon = (badge = false) => drawIcon(32, badge).resize({ width: 16, height: 16, quality: 'best' });
+const send = (ch, data) => win && !win.isDestroyed() && win.webContents.send(ch, data);
+
+// ---------- janela (sem a barra do Windows: os botões ficam no topo do app) ----------
+function createWindow() {
+  win = new BrowserWindow({
+    width: 1180,
+    height: 820,
+    minWidth: 760,
+    minHeight: 520,
+    title: 'Daily',
+    frame: false,
+    backgroundColor: '#eef1f8',
+    icon: drawIcon(64),
+    show: false,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      backgroundThrottling: false,
+      autoplayPolicy: 'no-user-gesture-required',
+    },
+  });
+  win.loadFile(path.join(__dirname, 'renderer', 'index.html'));
+  win.webContents.on('console-message', (e) => {
+    const lvl = e.level ?? '';
+    if (lvl === 'error' || lvl === 'warning' || lvl >= 2) console.log(`[tela] ${e.message} (${e.sourceId}:${e.lineNumber})`);
+  });
+  win.webContents.on('preload-error', (_e, p, err) => console.log('[preload]', err));
+  win.webContents.on('did-fail-load', (_e, code, desc) => console.log('[load]', code, desc));
+  win.once('ready-to-show', () => {
+    if (!startHidden) win.show();
+  });
+  win.on('maximize', () => send('win:state', { max: true }));
+  win.on('unmaximize', () => send('win:state', { max: false }));
+  // Fechar não sai do app: ele fica na bandeja avisando.
+  win.on('close', (e) => {
+    if (quitting) return;
+    e.preventDefault();
+    win.hide();
+    const cfg = readConfig();
+    if (!cfg.trayTipShown && Notification.isSupported()) {
+      writeConfig({ trayTipShown: true });
+      new Notification({
+        title: 'O Daily continua aqui',
+        body: 'Ele fica na bandeja, perto do relógio, e te avisa quando você for marcado. Pra sair de vez: botão direito no ícone > Sair.',
+        icon: drawIcon(64),
+        silent: true,
+      }).show();
+    }
+  });
+  win.on('focus', () => tray?.setImage(trayIcon()));
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https:\/\//.test(url)) shell.openExternal(url);
+    return { action: 'deny' };
+  });
+}
+
+function showWindow() {
+  if (!win) return createWindow();
+  if (win.isMinimized()) win.restore();
+  win.show();
+  win.focus();
+}
+
+function quitApp() {
+  quitting = true;
+  app.quit();
+}
+
+function createTray() {
+  tray = new Tray(trayIcon());
+  tray.setToolTip('Daily');
+  tray.setContextMenu(
+    Menu.buildFromTemplate([
+      { label: 'Abrir o Daily', click: showWindow },
+      { label: 'Atualizar tarefas', click: () => refresh(true) },
+      { type: 'separator' },
+      { label: 'Sair', click: quitApp },
+    ])
+  );
+  tray.on('click', showWindow);
+}
+
+// ---------- avisos ----------
+// O aviso do Windows vai sempre mudo; quem toca é o app, com um som suave (se estiver ligado).
+function alert({ title, body, onClick }) {
+  if (Notification.isSupported()) {
+    const n = new Notification({ title, body, icon: drawIcon(64), silent: true });
+    n.on('click', onClick || showWindow);
+    n.show();
+  }
+  if (readConfig().sound) send('alert:sound');
+  send('alert:show', { title, body });
+  if (!win?.isFocused()) tray?.setImage(trayIcon(true));
+}
+
+function notifyNew(tasks) {
+  const ids = new Set(tasks.map((t) => t.id));
+  if (session.seen) {
+    const fresh = tasks.filter((t) => !session.seen.has(t.id) && !t.status.isDone);
+    if (fresh.length) {
+      const t = fresh[0];
+      alert({
+        title: fresh.length === 1 ? 'Nova tarefa pra você' : `${fresh.length} tarefas novas pra você`,
+        body:
+          fresh.length === 1
+            ? `${t.name}${t.parent ? ' · ' + t.parent.name.split('|')[0].trim() : ''}`
+            : fresh.map((f) => f.name).slice(0, 3).join(', '),
+      });
+    }
+  }
+  session.seen = ids;
+}
+
+async function checkMentions() {
+  const since = readConfig().mentionsSince;
+  if (!since) {
+    writeConfig({ mentionsSince: Date.now() }); // primeira vez: não avisa o que é antigo
+    return;
+  }
+  const list = await monday.getMentions(session.token, session.me.id, since);
+  if (!list.length) return;
+  writeConfig({ mentionsSince: list[list.length - 1].at });
+  const link = (m) =>
+    session.slug && m.boardId && m.itemId
+      ? `https://${session.slug}.monday.com/boards/${m.boardId}/pulses/${m.itemId}/posts/${m.updateId}`
+      : null;
+  const shown = list.slice(-3);
+  for (const m of shown) {
+    const url = link(m);
+    alert({
+      title: `${m.who} te marcou${m.itemName ? ' em ' + m.itemName : ''}`,
+      body: m.text || 'Abrir no Monday',
+      onClick: url ? () => shell.openExternal(url) : showWindow,
+    });
+  }
+}
+
+// ---------- dados ----------
+async function ensureLogin() {
+  if (session.me) return true;
+  session.token = await loadToken();
+  if (!session.token) return false;
+  try {
+    session.me = await monday.getMe(session.token);
+    session.slug = session.me.account?.slug || null;
+    return true;
+  } catch (e) {
+    if (e.code === 'AUTH') session.token = null;
+    throw e;
+  }
+}
+
+async function loadTasks() {
+  const cfg = readConfig();
+  if (!cfg.boards.length) return { tasks: [], options: {}, errors: [], needBoards: true };
+  if (!session.sources) session.sources = await monday.buildSources(session.token, cfg.boards);
+
+  const tasks = [];
+  const errors = [];
+  const options = {};
+  const queue = [...session.sources];
+  const worker = async () => {
+    while (queue.length) {
+      const src = queue.shift();
+      options[src.boardId] = src.options;
+      try {
+        tasks.push(...(await monday.fetchMine(session.token, src, session.me.id, session.slug)));
+      } catch (e) {
+        if (e.code === 'AUTH') throw e;
+        errors.push(`${src.boardName}: ${e.message}`);
+      }
+    }
+  };
+  await Promise.all([worker(), worker(), worker()]);
+
+  // nome e foto de quem aparece nas tarefas (guarda pra não buscar de novo)
+  const ids = [...new Set(tasks.flatMap((t) => [...t.owners, ...t.reviewers]))];
+  const missing = ids.filter((id) => !session.users[id]);
+  if (missing.length) {
+    try {
+      Object.assign(session.users, await monday.getUsers(session.token, missing));
+    } catch (e) {
+      errors.push(`Fotos: ${e.message}`);
+    }
+  }
+  const people = Object.fromEntries(ids.filter((id) => session.users[id]).map((id) => [id, session.users[id]]));
+  return { tasks, options, errors, people };
+}
+
+let running = null;
+async function refresh(push = false) {
+  if (running) return running;
+  running = (async () => {
+    try {
+      if (!(await ensureLogin())) return { loggedIn: false };
+      const data = await loadTasks();
+      notifyNew(data.tasks);
+      try {
+        await checkMentions();
+      } catch (e) {
+        console.log('[menções]', e.message);
+      }
+      session.last = {
+        loggedIn: true,
+        me: { id: session.me.id, name: session.me.name, photo: session.me.photo_thumb_small },
+        ...data,
+        updatedAt: Date.now(),
+      };
+      if (push) send('tasks:updated', session.last);
+      return session.last;
+    } catch (e) {
+      const out = { loggedIn: Boolean(session.me), error: e.message, auth: e.code === 'AUTH' };
+      if (push) send('tasks:updated', out);
+      return out;
+    } finally {
+      running = null;
+    }
+  })();
+  return running;
+}
+
+// ---------- atualização automática pelo GitHub ----------
+let upd = { state: app.isPackaged && autoUpdater ? 'idle' : 'dev' };
+let startupCheck = true;
+const setUpd = (s) => {
+  upd = { ...upd, ...s };
+  send('update:state', upd);
+};
+
+function installNow() {
+  setUpd({ state: 'installing' });
+  try {
+    if (win && !win.isVisible()) fs.writeFileSync(file('start-hidden'), '1');
+  } catch {}
+  setTimeout(() => {
+    quitting = true;
+    autoUpdater.quitAndInstall(true, true); // instala quieto e abre de novo
+  }, 900);
+}
+
+function setupUpdater() {
+  if (upd.state === 'dev') return;
+  autoUpdater.autoDownload = true;
+  autoUpdater.autoInstallOnAppQuit = true;
+  autoUpdater.on('checking-for-update', () => setUpd({ state: 'checking' }));
+  autoUpdater.on('update-not-available', () => {
+    startupCheck = false;
+    setUpd({ state: 'none' });
+  });
+  autoUpdater.on('update-available', (info) => setUpd({ state: 'downloading', version: info.version, percent: 0, atStart: startupCheck }));
+  autoUpdater.on('download-progress', (p) => setUpd({ percent: Math.round(p.percent || 0) }));
+  autoUpdater.on('error', (e) => {
+    startupCheck = false;
+    console.log('[atualização]', e?.message);
+    setUpd({ state: 'error' });
+  });
+  autoUpdater.on('update-downloaded', (info) => {
+    // Na abertura (ou com o app escondido) já instala. Com você usando, pergunta antes.
+    if (upd.atStart || !win?.isVisible()) return installNow();
+    setUpd({ state: 'ready', version: info.version });
+  });
+  autoUpdater.checkForUpdates().catch(() => {});
+  setTimeout(() => (startupCheck = false), 60 * 1000);
+  setInterval(() => {
+    if (['idle', 'none', 'error'].includes(upd.state)) autoUpdater.checkForUpdates().catch(() => {});
+  }, UPDATE_EVERY_MS);
+}
+
+// ---------- canais com a tela ----------
+ipcMain.handle('tasks:get', () => refresh(false));
+
+ipcMain.handle('auth:login', async (_e, token) => {
+  token = String(token || '').trim();
+  try {
+    const me = await monday.getMe(token);
+    await saveToken(token);
+    Object.assign(session, { token, me, slug: me.account?.slug || null, sources: null, seen: null });
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: e.code === 'AUTH' ? 'Esse token não funcionou. Confere se copiou inteiro.' : e.message };
+  }
+});
+
+ipcMain.handle('auth:logout', () => {
+  try {
+    fs.rmSync(file('token.bin'), { force: true });
+  } catch {}
+  Object.assign(session, { token: null, me: null, slug: null, sources: null, seen: null, last: null, users: {} });
+  return { ok: true };
+});
+
+ipcMain.handle('boards:list', async () => {
+  if (!(await ensureLogin())) return { boards: [], selected: [] };
+  return { boards: await monday.listBoards(session.token), selected: readConfig().boards };
+});
+
+ipcMain.handle('boards:save', (_e, ids) => {
+  writeConfig({ boards: ids.map(String) });
+  session.sources = null;
+  session.seen = null;
+  return { ok: true };
+});
+
+ipcMain.handle('tasks:setStatus', async (_e, { boardId, itemId, columnId, index }) => {
+  try {
+    await monday.setStatus(session.token, boardId, itemId, columnId, index);
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: e.message };
+  }
+});
+
+// Concluir: status + tempo do bloco + link, numa gravação só.
+ipcMain.handle('tasks:finish', async (_e, { boardId, itemId, statusCol, index, timeCol, seconds, linkCol, url, linkText }) => {
+  const values = {};
+  if (statusCol) values[statusCol] = { index: Number(index) };
+  if (timeCol && Number.isFinite(seconds) && seconds > 0) values[timeCol] = String(Math.round(seconds));
+  if (linkCol && /^https?:\/\//i.test(url || '')) values[linkCol] = { url, text: String(linkText || url).slice(0, 100) };
+  try {
+    await monday.updateColumns(session.token, boardId, itemId, values);
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: e.message };
+  }
+});
+
+ipcMain.handle('open:url', (_e, url) => {
+  if (/^https:\/\//i.test(String(url))) shell.openExternal(url);
+});
+
+// janela
+ipcMain.handle('win:min', () => win?.minimize());
+ipcMain.handle('win:max', () => (win?.isMaximized() ? win.unmaximize() : win?.maximize()));
+ipcMain.handle('win:close', () => win?.close());
+ipcMain.handle('win:state', () => ({ max: Boolean(win?.isMaximized()) }));
+
+// preferências do app
+ipcMain.handle('prefs:get', () => {
+  const cfg = readConfig();
+  return { sound: cfg.sound, autostart: cfg.autostart, version: app.getVersion(), packaged: app.isPackaged };
+});
+ipcMain.handle('prefs:set', (_e, patch) => {
+  const clean = {};
+  if (typeof patch?.sound === 'boolean') clean.sound = patch.sound;
+  if (typeof patch?.autostart === 'boolean') {
+    clean.autostart = patch.autostart;
+    if (app.isPackaged) app.setLoginItemSettings({ openAtLogin: patch.autostart, args: ['--hidden'] });
+  }
+  const cfg = writeConfig(clean);
+  return { sound: cfg.sound, autostart: cfg.autostart };
+});
+
+// atualização
+ipcMain.handle('update:get', () => upd);
+ipcMain.handle('update:check', async () => {
+  if (upd.state === 'dev') return upd;
+  try {
+    await autoUpdater.checkForUpdates();
+  } catch {}
+  return upd;
+});
+ipcMain.handle('update:install', () => {
+  if (upd.state === 'ready') installNow();
+});
+
+// ---------- início ----------
+migrateOldData();
+
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  app.on('second-instance', showWindow);
+  app.whenReady().then(() => {
+    app.setAppUserModelId(app.isPackaged ? APP_ID : process.execPath);
+    consumeHiddenFlag();
+    createWindow();
+    createTray();
+    setupUpdater();
+    pollTimer = setInterval(() => refresh(true), POLL_MS);
+  });
+  app.on('before-quit', () => {
+    quitting = true;
+    clearInterval(pollTimer);
+  });
+  app.on('window-all-closed', (e) => e.preventDefault());
+}

@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="pt-BR" data-style="suave" data-theme="light" data-color="azul">
+<head>
+  <meta charset="UTF-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' https: data:; style-src 'self' 'unsafe-inline'; script-src 'self'">
+  <title>Daily</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <!-- desenhos reaproveitados -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      <symbol id="logoD" viewBox="0 0 24 24"><path d="M7 5h4.5a7 7 0 0 1 0 14H7z" fill="none" stroke="#fff" stroke-width="2.4" stroke-linejoin="round"/><path d="M7 5v14" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/><circle cx="11.6" cy="12" r="2.2" fill="#fff"/></symbol>
+      <symbol id="i-today" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="5" width="17" height="15" rx="3"/><path d="M3.5 10h17M8 3v4M16 3v4"/><circle cx="12" cy="15" r="1.4" fill="currentColor"/></g></symbol>
+      <symbol id="i-alert" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v6M12 16.5v.5"/></g></symbol>
+      <symbol id="i-list" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 6h11M9 12h11M9 18h11"/><circle cx="4.5" cy="6" r="1" fill="currentColor"/><circle cx="4.5" cy="12" r="1" fill="currentColor"/><circle cx="4.5" cy="18" r="1" fill="currentColor"/></g></symbol>
+      <symbol id="i-done" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.8 2.8L16.5 9.5"/></g></symbol>
+      <symbol id="i-search" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/></g></symbol>
+      <symbol id="i-sun" viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/></g></symbol>
+      <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></symbol>
+    </defs>
+  </svg>
+
+  <!-- Botões da janela (no lugar da barra do Windows) -->
+  <div id="winCtl" class="winctl">
+    <button id="wMin" title="Minimizar"><svg viewBox="0 0 12 12"><path d="M2 6.5h8" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg></button>
+    <button id="wMax" title="Maximizar"></button>
+    <button id="wClose" class="x" title="Fechar (o Daily continua na bandeja)"><svg viewBox="0 0 12 12"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"/></svg></button>
+  </div>
+
+  <!-- Abertura: o D aparece e a bolinha pisca 2 vezes -->
+  <div id="splash" class="splash" aria-hidden="true">
+    <div class="splash-tile">
+      <svg viewBox="0 0 24 24">
+        <path class="d-stroke" d="M7 19V5h4.5a7 7 0 0 1 0 14H7z" fill="none" stroke="#fff" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" pathLength="100"/>
+        <circle class="d-eye" cx="11.6" cy="12" r="2.2" fill="#fff"/>
+      </svg>
+    </div>
+    <span class="splash-name">Daily</span>
+    <small id="splashMsg" class="splash-msg"></small>
+  </div>
+
+  <!-- Login -->
+  <section id="login" class="login" hidden>
+    <div class="login-wrap">
+      <div class="login-card">
+        <span class="logo big"><svg><use href="#logoD"/></svg></span>
+        <h1>Daily</h1>
+        <p class="muted">Suas tarefas do Monday, sem o resto.</p>
+        <form id="loginForm">
+          <label for="token">Token do Monday</label>
+          <input id="token" type="password" autocomplete="off" spellcheck="false" placeholder="Cole aqui">
+          <button type="submit" class="btn primary">Entrar</button>
+          <p id="loginError" class="error"></p>
+        </form>
+        <ol class="how" id="howList">
+          <li data-n="1">No Monday, clique na sua foto (canto de cima).</li>
+          <li data-n="2">Vá em <b>Developers</b>.</li>
+          <li data-n="3">Abra <b>My access tokens</b>, clique em <b>Show</b> e copie.</li>
+          <li data-n="4">Cole aqui e clique em <b>Entrar</b>.</li>
+        </ol>
+        <p class="tiny muted">O token fica guardado só neste computador, criptografado.</p>
+      </div>
+
+      <!-- tutorial animado (repete sozinho) -->
+      <figure id="tutor" class="tutor" data-s="a0" aria-label="Como pegar o token do Monday">
+        <div class="tut-screen" id="tutScreen">
+          <div class="tut-scene tut-a">
+            <div class="tut-bar"><i></i><i></i><i></i><span>monday.com</span></div>
+            <div class="tut-app">
+              <div class="tut-side"><b></b><b></b><b></b><b></b><b></b></div>
+              <div class="tut-main">
+                <div class="tut-head"><span class="tut-title"></span><span class="tut-avatar">R</span></div>
+                <div class="tut-rows"><i></i><i></i><i></i><i></i><i></i></div>
+              </div>
+            </div>
+            <div class="tut-menu"><span>Meu perfil</span><span class="tut-dev">Developers</span><span>Administração</span><span>Sair</span></div>
+          </div>
+          <div class="tut-scene tut-b">
+            <div class="tut-bar"><i></i><i></i><i></i><span>monday.com/developers</span></div>
+            <div class="tut-app">
+              <div class="tut-side2"><span>Meus apps</span><span class="tut-tokens">My access tokens</span><span>Docs</span></div>
+              <div class="tut-panel">
+                <small>Seu token pessoal</small>
+                <div class="tut-token"><code class="mask">••••••••••••••••••</code><code class="real">eyJhbGciOiJIUzI1NiJ9.eyJ0aWQ</code></div>
+                <div class="tut-btns"><span class="tbtn tut-show">Show</span><span class="tbtn tut-copy">Copy</span><em class="copied">Copiado!</em></div>
+              </div>
+            </div>
+          </div>
+          <div class="tut-scene tut-c">
+            <div class="tut-login">
+              <span class="logo"><svg><use href="#logoD"/></svg></span><b>Daily</b>
+              <div class="tut-input"><span class="dots">••••••••••••••••</span></div>
+              <div class="tut-go">Entrar</div>
+              <div class="tut-ok">Pronto, entrou!</div>
+            </div>
+          </div>
+          <span class="tut-ripple" id="tutRipple"></span>
+          <svg class="tut-cursor" id="tutCursor" viewBox="0 0 24 24"><path d="M5 3l6.5 17 2.6-7.1L21 10.2z" fill="#fff" stroke="#1d2033" stroke-width="1.6" stroke-linejoin="round"/></svg>
+        </div>
+        <figcaption><span id="tutNum">1</span><b id="tutCap"></b></figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <!-- App -->
+  <section id="main" hidden>
+    <header class="top">
+      <div class="brand"><span class="logo"><svg><use href="#logoD"/></svg></span><b>Daily</b></div>
+      <div class="week-nav">
+        <button id="prev" class="icon-btn" title="Semana anterior"></button>
+        <div class="week-title"><b>Minha semana</b><small id="range"></small></div>
+        <button id="next" class="icon-btn" title="Próxima semana"></button>
+        <button id="thisWeek" class="link-btn">Voltar pra esta semana</button>
+      </div>
+      <div class="spacer"></div>
+      <label class="search-box"><svg><use href="#i-search"/></svg><input id="search" type="search" placeholder="Buscar tarefa"></label>
+      <span id="updated" class="updated"></span>
+      <button id="refresh" class="icon-btn" title="Atualizar (Ctrl+R)"></button>
+      <button id="settings" class="icon-btn" title="Configurações"></button>
+      <div id="userChip" class="user-chip" hidden></div>
+    </header>
+
+    <section id="hello" class="hello">
+      <div class="blob"></div>
+      <div class="hi"><small id="helloSmall"></small><h2 id="helloTitle"></h2></div>
+      <div class="stats" id="stats"></div>
+    </section>
+
+    <nav id="strip" class="strip"></nav>
+
+    <div class="toolbar">
+      <div class="seg" id="groupSeg">
+        <button data-g="tarefa">Por tarefa</button>
+        <button data-g="dia">Por dia</button>
+      </div>
+      <label class="switch"><input type="checkbox" id="hideDone"><span></span>Esconder feitas</label>
+      <span id="filterChip"></span>
+      <div class="spacer"></div>
+      <span id="countInfo" class="count-info"></span>
+    </div>
+
+    <div id="notice"></div>
+    <main id="list" class="list"></main>
+  </section>
+
+  <!-- Configurações -->
+  <div id="shade" class="shade" hidden></div>
+  <aside id="drawer" class="drawer" hidden>
+    <header>
+      <h2>Configurações</h2>
+    </header>
+    <div class="drawer-body">
+      <section class="set">
+        <h3>Aparência</h3>
+        <div class="set-row">
+          <span>Estilo</span>
+          <div class="seg" id="styleSeg">
+            <button data-style="suave">Suave</button>
+            <button data-style="vidro">Vidro</button>
+          </div>
+        </div>
+        <div class="set-row">
+          <span>Tema</span>
+          <div class="seg" id="themeSeg">
+            <button data-theme="light"><svg><use href="#i-sun"/></svg>Claro</button>
+            <button data-theme="dark"><svg><use href="#i-moon"/></svg>Escuro</button>
+          </div>
+        </div>
+        <div class="set-row">
+          <span>Cor</span>
+          <div class="swatches" id="colorSwatches">
+            <button data-color="azul" title="Azul"><i style="background:linear-gradient(135deg,#5b6cff,#8fa0ff)"></i>Azul</button>
+            <button data-color="rosa" title="Rosa"><i style="background:linear-gradient(135deg,#d946c8,#8b5cf6)"></i>Rosa</button>
+            <button data-color="verde" title="Verde"><i style="background:linear-gradient(135deg,#12a37a,#4fd1a5)"></i>Verde</button>
+            <button data-color="laranja" title="Laranja"><i style="background:linear-gradient(135deg,#f2683c,#ffad5c)"></i>Laranja</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="set">
+        <h3>Avisos</h3>
+        <div class="set-row">
+          <span>Som suave quando te marcarem</span>
+          <div class="row-end"><button id="testSound" class="link-btn">Ouvir</button><label class="switch"><input type="checkbox" id="prefSound"><span></span></label></div>
+        </div>
+        <div class="set-row">
+          <span>Abrir junto com o Windows <small class="muted">(fica na bandeja)</small></span>
+          <label class="switch"><input type="checkbox" id="prefAuto"><span></span></label>
+        </div>
+        <p class="muted tiny">Fechar no X não sai do app: ele fica perto do relógio e te avisa. Pra sair de vez, botão direito no ícone &rsaquo; Sair.</p>
+      </section>
+
+      <section class="set">
+        <h3>Quadros</h3>
+        <p class="muted">Marque onde você costuma ter tarefas. O app busca as suas (e as subtarefas) só nesses.</p>
+        <input id="boardSearch" class="input" type="search" placeholder="Buscar quadro">
+        <div id="boardList" class="board-list"></div>
+      </section>
+
+      <section class="set">
+        <h3>Sobre</h3>
+        <div class="set-row">
+          <span>Daily <small class="muted" id="appVersion"></small><br><small class="muted" id="updInfo"></small></span>
+          <button id="checkUpd" class="btn ghost small">Procurar atualização</button>
+        </div>
+      </section>
+    </div>
+    <footer>
+      <button id="logout" class="btn ghost">Sair da conta</button>
+      <div class="spacer"></div>
+      <button id="cancelBoards" class="btn ghost">Fechar</button>
+      <button id="saveBoards" class="btn primary">Salvar quadros</button>
+    </footer>
+  </aside>
+
+  <!-- Concluir tarefa -->
+  <div id="finishShade" class="shade" hidden></div>
+  <div id="finish" class="modal" hidden role="dialog" aria-modal="true" aria-labelledby="finishTitle">
+    <form id="finishForm">
+      <div class="modal-head">
+        <p class="muted tiny" id="finishCtx"></p>
+        <h2 id="finishTitle"><span id="finishTask"></span></h2>
+        <p class="muted tiny">Vai ficar como <span id="finishStatus" class="pill static"></span></p>
+      </div>
+      <label class="field" id="fTimeWrap">
+        <span>Tempo do bloco</span>
+        <input id="fTime" autocomplete="off" placeholder="2:50">
+        <small id="fTimeHint" class="hint"></small>
+      </label>
+      <label class="field" id="fLinkWrap">
+        <span>Link de onde você subiu</span>
+        <div class="field-row">
+          <input id="fLink" autocomplete="off" spellcheck="false" placeholder="https://drive.google.com/...">
+          <button type="button" id="fFolder" class="btn ghost small" title="Abre a pasta da oferta no navegador">Pasta da oferta</button>
+          <button type="button" id="fMockup" class="btn ghost small" title="Abre o mockup no navegador">Mockup</button>
+        </div>
+        <small id="fLinkHint" class="hint bad"></small>
+      </label>
+      <div class="modal-foot">
+        <button type="button" id="finishSkip" class="link-btn">Concluir sem preencher</button>
+        <div class="spacer"></div>
+        <button type="button" id="finishCancel" class="btn ghost">Cancelar</button>
+        <button type="submit" id="finishGo" class="btn primary">Concluir</button>
+      </div>
+    </form>
+  </div>
+
+  <div id="updBar" class="upd-bar" hidden><span id="updText"></span><button id="updGo" class="btn primary small">Reiniciar agora</button></div>
+  <div id="pop" class="pop" hidden></div>
+  <div id="toast" class="toast"></div>
+
+  <script src="demo.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
