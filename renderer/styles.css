@@ -533,7 +533,7 @@ body.selecting .toast { bottom: 84px; }
 
 /* perfil */
 .profiles { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
-.profiles button { display: grid; gap: 2px; text-align: left; padding: 10px 12px; border-radius: 14px; background: var(--surface-2); border: 1px solid var(--line-2); color: var(--text); }
+.profiles button { display: grid; grid-template-columns: auto 1fr; column-gap: 10px; row-gap: 1px; align-items: center; text-align: left; padding: 10px 12px; border-radius: 14px; background: var(--surface-2); border: 1px solid var(--line-2); color: var(--text); }
 .profiles button b { font-size: 13.5px; }
 .profiles button small { font-size: 11px; font-weight: 700; letter-spacing: .08em; color: var(--muted); }
 .profiles button:hover { border-color: var(--acc); }
@@ -550,3 +550,12 @@ body.selecting .toast { bottom: 84px; }
 .hk:hover { border-color: var(--acc); color: var(--acc); }
 .hk.doing { border-color: var(--acc); color: var(--acc); background: color-mix(in srgb, var(--acc) 14%, transparent); }
 .hk.ok { border-color: var(--ok); background: var(--ok); color: #fff; }
+.profiles button .pi { grid-row: span 2; position: relative; width: 34px; height: 34px; border-radius: 11px; display: grid; place-items: center; background: var(--acc-soft); color: var(--acc); }
+.profiles button .pi > svg { width: 18px; height: 18px; }
+.profiles button .pi i { position: absolute; right: -6px; bottom: -6px; width: 21px; height: 21px; border-radius: 50%; display: grid; place-items: center; background: var(--surface); border: 1.5px solid var(--line-2); color: var(--muted); }
+.profiles button .pi i svg { width: 12px; height: 12px; }
+.profiles button .pi.ads i { color: #f2683c; }
+.profiles button .pi.vsl i { color: #5b8cff; }
+.profiles button.on .pi { background: var(--acc); color: #fff; }
+.profiles.big button .pi { width: 40px; height: 40px; border-radius: 13px; }
+.profiles.big button .pi > svg { width: 21px; height: 21px; }

@@ -1133,7 +1133,23 @@ const MAX_ICON = '<svg viewBox="0 0 12 12"><rect x="2.5" y="2.5" width="7" heigh
 const RESTORE_ICON = '<svg viewBox="0 0 12 12"><rect x="2" y="4" width="6" height="6" rx="1.3" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M4.5 2.5h4a1.5 1.5 0 0 1 1.5 1.5v4" fill="none" stroke="currentColor" stroke-width="1.3"/></svg>';
 const setMaxIcon = (max) => { $('#wMax').innerHTML = max ? RESTORE_ICON : MAX_ICON; $('#wMax').title = max ? 'Restaurar' : 'Maximizar'; };
 
+// ícone do perfil: a função (IA = brilho, Editor = tesoura) com um selo da área (VSL = vídeo, ADS = megafone)
+const PROFILE_ICON = {
+  ia: '<path d="M12 3l1.8 4.7 4.7 1.8-4.7 1.8L12 16l-1.8-4.7-4.7-1.8 4.7-1.8z"/><path d="M19 15l.8 2.2 2.2.8-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/>',
+  ed: '<circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M20 4L8.12 15.88M14.47 14.48L20 20M8.12 8.12L12 12"/>',
+  vsl: '<rect x="2" y="5" width="20" height="14" rx="3"/><path d="M10 9l5 3-5 3z" fill="currentColor"/>',
+  ads: '<path d="M3 11v2a1 1 0 0 0 1 1h2l5 4V6L6 10H4a1 1 0 0 0-1 1z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/>',
+};
+const svgI = (d) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${d}</svg>`;
+function profileIcons() {
+  document.querySelectorAll('[data-profile]').forEach((b) => {
+    if (b.querySelector('.pi')) return;
+    const [role, area] = b.dataset.profile.split('-');
+    b.insertAdjacentHTML('afterbegin', `<span class="pi ${area}">${svgI(PROFILE_ICON[role])}<i>${svgI(PROFILE_ICON[area])}</i></span>`);
+  });
+}
 function drawProfile() {
+  profileIcons();
   const p = profile();
   document.querySelectorAll('[data-profile]').forEach((b) => b.classList.toggle('on', b.dataset.profile === p));
   $('#profileNote').textContent = !p ? 'Escolha a sua área pra o Daily se ajustar.'
