@@ -44,7 +44,10 @@ if (!window.api) {
   const people = { 1: { name: 'Você', photo: null }, 2: { name: 'Bia Lima', photo: null }, 3: { name: 'Caio Reis', photo: null } };
   const data = () => ({ loggedIn: true, me: { id: '1', name: 'Você', photo: null }, tasks, options: { sb1: opts }, people, errors: [], updatedAt: Date.now() });
   window.api = {
-    getTasks: async () => (location.search.includes('login') ? { loggedIn: false } : data()),
+    getTasks: async () => {
+      if (location.search.includes('slow')) await new Promise((r) => setTimeout(r, 5000));
+      return location.search.includes('login') ? { loggedIn: false } : data();
+    },
     login: async () => ({ ok: true }),
     logout: async () => ({ ok: true }),
     listBoards: async () => ({

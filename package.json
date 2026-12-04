@@ -1,7 +1,7 @@
 {
   "name": "daily-monday",
   "productName": "Daily",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "private": true,
   "description": "Daily: suas tarefas do Monday, num app simples que fica aberto.",
   "author": "Rafael Aguiar",

@@ -386,12 +386,14 @@ function apply(data) {
 async function load() {
   state.loading = true;
   $('#refresh').classList.add('spin');
-  if (!state.updatedAt && $('#login').hidden) { showMain(); renderList(); }
+  const first = !state.updatedAt;
+  if (first) loader.start();
   try {
     apply(await mon.getTasks());
   } finally {
     state.loading = false;
     $('#refresh').classList.remove('spin');
+    if (first) loader.end();
   }
 }
 
@@ -718,7 +720,7 @@ function playSplash() {
   if (!el) return;
   const go = () => requestAnimationFrame(() => requestAnimationFrame(() => {
     el.classList.add('play');
-    setTimeout(() => { splash.animDone = true; closeSplash(); }, 2300);
+    setTimeout(() => { splash.animDone = true; closeSplash(); }, 2200);
     setTimeout(() => { splash.waitMax = true; closeSplash(); }, 6000); // nunca segura mais que isso só procurando
   }));
   if (document.visibilityState === 'visible') go();
@@ -730,7 +732,9 @@ function playSplash() {
 }
 
 // ---------- janela, avisos, preferências e atualização ----------
-const splash = { animDone: false, waitMax: false, gone: false };
+const splash = { animDone: false, waitMax: false, gone: false, busy: false };
+const LOAD_MSGS = ['Buscando suas tarefas…', 'Juntando as subtarefas…', 'Pegando as fotos do time…', 'Quase lá…'];
+let loadMsgTimer = null;
 let upd = { state: 'dev' };
 
 function closeSplash() {
@@ -738,10 +742,47 @@ function closeSplash() {
   if (!el || splash.gone || !splash.animDone) return;
   const busy = upd.atStart && ['downloading', 'installing'].includes(upd.state);
   if (busy || (upd.state === 'checking' && !splash.waitMax)) return;
+  if (splash.busy) return loader.waiting();
   splash.gone = true;
+  clearInterval(loadMsgTimer);
+  loadMsgTimer = null;
   el.classList.add('out');
-  setTimeout(() => el.remove(), 500);
+  setTimeout(() => { if (splash.gone) { el.hidden = true; el.classList.remove('wait'); } }, 500);
 }
+
+// tela de carregando (a mesma da abertura): na primeira busca e logo depois do login
+const loader = {
+  start() {
+    splash.busy = true;
+    const el = $('#splash');
+    if (!splash.gone) return;
+    splash.gone = false;
+    splash.animDone = true;
+    el.hidden = false;
+    el.classList.add('play', 'wait');
+    requestAnimationFrame(() => el.classList.remove('out'));
+    loader.waiting();
+  },
+  waiting() {
+    const el = $('#splash');
+    if (el.classList.contains('wait') && loadMsgTimer) return;
+    el.classList.add('wait');
+    let i = 0;
+    const msg = $('#splashMsg');
+    const tick = () => {
+      if (['downloading', 'installing', 'checking'].includes(upd.state) && upd.atStart) return;
+      msg.textContent = LOAD_MSGS[Math.min(i++, LOAD_MSGS.length - 1)];
+      msg.classList.add('on');
+    };
+    tick();
+    clearInterval(loadMsgTimer);
+    loadMsgTimer = setInterval(tick, 1700);
+  },
+  end() {
+    splash.busy = false;
+    closeSplash();
+  },
+};
 
 function showUpdate(u) {
   upd = u || upd;
@@ -750,8 +791,10 @@ function showUpdate(u) {
     const txt = upd.state === 'downloading' ? `Baixando a versão ${upd.version}… ${upd.percent || 0}%`
       : upd.state === 'installing' ? 'Instalando a versão nova…'
       : upd.state === 'checking' && splash.animDone ? 'Procurando atualização…' : '';
-    msg.textContent = txt;
-    msg.classList.toggle('on', Boolean(txt));
+    if (txt || !splash.busy) {
+      msg.textContent = txt;
+      msg.classList.toggle('on', Boolean(txt));
+    }
   }
   // atualização que chegou com o app já aberto
   const bar = $('#updBar');

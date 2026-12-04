@@ -381,6 +381,18 @@ button.stat:hover { border-color: var(--acc); }
 .winctl svg { width: 11px; height: 11px; }
 
 /* atualização */
+/* carregando: o D fica, a bolinha respira e uma barrinha corre */
+.splash[hidden] { display: none; }
+.splash.wait .splash-tile, .splash.wait .splash-name { opacity: 1; }
+.splash.wait .d-stroke { stroke-dashoffset: 0; }
+.splash.play.wait .d-eye, .splash.wait .d-eye { transform: scale(1); animation: breathe 1.5s ease-in-out infinite; }
+.splash.play.wait .splash-tile, .splash.wait .splash-tile { animation: floaty 3s ease-in-out infinite; }
+@keyframes breathe { 0%, 100% { transform: scale(1); } 50% { transform: scale(.5); } }
+@keyframes floaty { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-5px); } }
+.splash-bar { position: relative; width: 130px; height: 4px; border-radius: 4px; background: var(--line); overflow: hidden; opacity: 0; transition: opacity .3s; margin-top: -4px; }
+.splash.wait .splash-bar { opacity: 1; }
+.splash-bar::after { content: ''; position: absolute; top: 0; bottom: 0; left: 0; width: 40%; border-radius: 4px; background: var(--grad); animation: slide 1.15s ease-in-out infinite; }
+@keyframes slide { from { transform: translateX(-100%); } to { transform: translateX(260%); } }
 .splash-msg { min-height: 18px; color: var(--muted); font-size: 13px; opacity: 0; transition: opacity .3s; }
 .splash-msg.on { opacity: 1; }
 .upd-bar { position: fixed; right: 20px; bottom: 20px; z-index: 60; display: flex; align-items: center; gap: 12px; padding: 10px 10px 10px 16px;
