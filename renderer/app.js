@@ -207,10 +207,16 @@ function renderStrip() {
     const dI = iso(d);
     const list = all.filter((t) => t.date === dI);
     const pend = list.filter((t) => !t.status.isDone).length;
+    const done = list.length - pend;
+    // passado: quantas você fez · hoje: feitas e as que faltam · futuro: só as que faltam
+    const count =
+      dI < tI ? `${done}<small>${done === 1 ? 'feita' : 'feitas'}</small>`
+      : dI === tI ? `${pend}<small>${pend === 1 ? 'falta' : 'faltam'}</small><em>${done} ${done === 1 ? 'feita' : 'feitas'}</em>`
+      : `${pend}<small>a fazer</small>`;
     const cls = ['day', dI === tI && 'today', dI < tI && 'past', state.filter === dI && 'sel', !list.length && 'empty'].filter(Boolean).join(' ');
     html += `<button class="${cls}" data-day="${dI}">
       <span class="dow">${DOW[i]}${dI === tI ? ' · hoje' : ''}</span><span class="num">${d.getDate()} ${MES[d.getMonth()]}</span>
-      <span class="count">${pend}<small>${pend === 1 ? 'tarefa' : 'tarefas'}</small></span>${bar(list)}</button>`;
+      <span class="count">${count}</span>${bar(list)}</button>`;
   }
   const next = all.filter(isNext);
   if (next.length) {
@@ -219,7 +225,7 @@ function renderStrip() {
     const pend = next.filter((t) => !t.status.isDone).length;
     html += `<button class="day next${state.filter === 'next' ? ' sel' : ''}" data-day="next">
       <span class="dow">Semana que vem</span><span class="num">${DOW[0].toLowerCase()} ${a.getDate()} – ${DOW[dowIdx(b)].toLowerCase()} ${b.getDate()}</span>
-      <span class="count">${pend}<small>${pend === 1 ? 'tarefa' : 'tarefas'}</small></span>${bar(next)}</button>`;
+      <span class="count">${pend}<small>a fazer</small></span>${bar(next)}</button>`;
   }
   $('#strip').innerHTML = html;
 }
@@ -861,6 +867,12 @@ function wireApp() {
   $('#prefSound').onchange = (e) => mon.setPrefs({ sound: e.target.checked });
   $('#prefAuto').onchange = (e) => mon.setPrefs({ autostart: e.target.checked });
 
+  $('.devs').onclick = (e) => {
+    const a = e.target.closest('a[data-url]');
+    if (!a) return;
+    e.preventDefault();
+    mon.openUrl(a.dataset.url);
+  };
   $('#checkUpd').onclick = async () => showUpdate(await mon.checkUpdate());
   $('#updGo').onclick = () => mon.installUpdate();
   mon.onUpdateState(showUpdate);

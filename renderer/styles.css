@@ -463,3 +463,10 @@ button.stat:hover { border-color: var(--acc); }
 :root[data-style="vidro"] .tut-screen { background: color-mix(in srgb, var(--surface) 72%, transparent); backdrop-filter: blur(18px); }
 @media (max-width: 960px) { .tutor { display: none; } }
 @media (prefers-reduced-motion: reduce) { .tut-cursor { transition: none; } }
+
+/* contagem do dia: hoje mostra também as feitas */
+.day .count em { font-style: normal; font-size: 11.5px; font-weight: 500; color: var(--muted); margin-left: 6px; letter-spacing: 0; white-space: nowrap; }
+.day.today .count em { color: rgba(255,255,255,.8); }
+.devs a { color: var(--acc); font-weight: 600; text-decoration: none; }
+.devs a:hover { text-decoration: underline; text-underline-offset: 3px; }
+button:focus:not(:focus-visible) { outline: none; }
