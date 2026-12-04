@@ -25,7 +25,7 @@ if (!window.api) {
       id: String(++id), name, kind: 'sub', boardId: 'sb1', parentBoardId: 'b1', boardName: '| Produção de vídeos', statusCol: 'status',
       timeCol: 'numeric', linkCol: 'link', seconds: st === 'Feito' ? 170 + id * 13 : null, link: st === 'Feito' ? 'https://drive.google.com/x' : null, folder: 'https://drive.google.com/pasta', mockup: parent.id === 'p1' ? 'https://drive.google.com/mockup' : null,
       owners: name.includes('Lead') ? ['1', '2'] : ['1'], reviewers: name.includes('Kick') ? [] : ['3'],
-      creator: parent.id === 'p2' ? '2' : '3', parentCreator: '3', group: '', parent, date: day(d), status: { label: o.label, index: o.index, color: o.color, isDone: o.isDone }, url: null,
+      group: '', parent, date: day(d), status: { label: o.label, index: o.index, color: o.color, isDone: o.isDone }, url: null,
     };
   };
   const tasks = [
@@ -64,7 +64,6 @@ if (!window.api) {
     winMin: async () => {}, winMax: async () => {}, winClose: async () => {}, winState: async () => ({ max: false }), onWinState: () => {},
     getPrefs: async () => ({ sound: true, autostart: false, remind: true, version: '0.2.0', packaged: false }), setPrefs: async (p) => p,
     onSound: () => {}, onAlert: () => {}, onRemind: (fn) => { if (location.search.includes('remind')) setTimeout(fn, 3500); },
-    copyText: async (t) => console.log('copiado:', t),
     getUpdate: async () => ({ state: 'dev' }), checkUpdate: async () => ({ state: 'dev' }), installUpdate: async () => {}, onUpdateState: () => {},
     openUrl: async () => {},
     onUpdate: () => {},

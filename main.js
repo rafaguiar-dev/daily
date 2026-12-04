@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, Tray, Menu, Notification, shell, safeStorage, clipboard } = require('electron');
+const { app, BrowserWindow, ipcMain, Tray, Menu, Notification, shell, safeStorage } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const monday = require('./src/monday');
@@ -308,7 +308,7 @@ async function loadTasks() {
   await Promise.all([worker(), worker(), worker()]);
 
   // nome e foto de quem aparece nas tarefas (guarda pra não buscar de novo)
-  const ids = [...new Set(tasks.flatMap((t) => [...t.owners, ...t.reviewers, t.creator, t.parentCreator].filter(Boolean)))];
+  const ids = [...new Set(tasks.flatMap((t) => [...t.owners, ...t.reviewers]))];
   const missing = ids.filter((id) => !session.users[id]);
   if (missing.length) {
     try {
@@ -488,8 +488,6 @@ ipcMain.handle('prefs:set', (_e, patch) => {
   const cfg = writeConfig(clean);
   return { sound: cfg.sound, autostart: cfg.autostart, remind: cfg.remind };
 });
-
-ipcMain.handle('clip:write', (_e, text) => clipboard.writeText(String(text || '').slice(0, 2000)));
 
 // atualização
 ipcMain.handle('update:get', () => upd);

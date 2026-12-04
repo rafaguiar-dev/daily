@@ -907,13 +907,6 @@ const warned = () => new Set(JSON.parse(localStorage.getItem(warnedKey()) || '[]
 const todayOpen = () => state.tasks.filter((t) => t.date === iso(today0()) && !t.status.isDone);
 let remindIds = [];
 
-// gestor = quem criou a tarefa; se fui eu, quem criou a tarefa principal
-function bossOf(t) {
-  const me = String(state.me?.id || '');
-  const id = [t.creator, t.parentCreator].find((x) => x && x !== me);
-  return id ? { id, ...(state.people[id] || { name: 'Gestor' }) } : null;
-}
-
 function openRemind(manual) {
   // guarda quem entrou na lista: as que forem finalizadas continuam aparecendo, riscadas
   remindIds = todayOpen().map((t) => t.id);
@@ -931,38 +924,31 @@ function renderRemind() {
   const list = remindIds.map(findTask).filter(Boolean);
   const w = warned();
   const open = list.filter((t) => !t.status.isDone && !w.has(t.id)).length;
+  $('#remindTitle').textContent = open ? 'Ainda tem tarefa de hoje aberta' : 'Dia fechado';
   $('#remindSub').textContent = open
     ? `${open === 1 ? 'Falta 1 tarefa' : `Faltam ${open} tarefas`} de hoje. Finalize, ou avise o gestor pra pedir um novo prazo.`
     : 'Tudo resolvido por hoje. Bom descanso!';
   $('#remindList').innerHTML = list
     .map((t) => {
-      const boss = bossOf(t);
       const p = t.parent ? splitParent(t.parent.name) : null;
       const st = t.status.isDone ? 'done' : w.has(t.id) ? 'warned' : '';
       return `<li class="rm ${st}" data-id="${esc(t.id)}">
         <div class="rm-txt"><b>${esc(t.name)}</b><small>${esc(p ? `${p.title}${p.sub ? ' · ' + p.sub : ''}` : t.boardName)}</small></div>
-        <div class="rm-boss">${boss ? `${avatarHTML(boss, 'Gestor')}<span>${esc(boss.name.split(/\s+/)[0])}</span>` : ''}</div>
         <div class="rm-act">${
           st === 'done' ? `<span class="rm-tag ok">${ICON.check}Finalizada</span>`
-          : `${st === 'warned' ? `<span class="rm-tag">Avisado</span>` : `<button class="btn ghost small" data-act="warn" title="Copia uma mensagem pronta e abre a tarefa no Monday">Avisar gestor</button>`}
+          : `${st === 'warned' ? `<span class="rm-tag">${ICON.check}Gestor avisado</span>` : `<button class="btn ghost small" data-act="warn" title="Marque depois de falar com o gestor">Já avisei o gestor</button>`}
              <button class="btn primary small" data-act="finish">Finalizar</button>`
         }</div>
       </li>`;
     })
     .join('');
 }
-// copia uma mensagem pronta e abre a tarefa no Monday, pra colar nos comentários
-async function warnBoss(t) {
-  const boss = bossOf(t);
-  const p = t.parent ? splitParent(t.parent.name).title : '';
-  const msg = `${boss ? '@' + boss.name.split(/\s+/)[0] + ', ' : ''}a tarefa "${t.name}"${p ? ` (${p})` : ''} não vai dar pra entregar hoje. Consegue me passar um novo prazo?`;
-  await mon.copyText(msg);
-  if (t.url) mon.openUrl(t.url);
+// o lembrete fica só aqui no app: nada é escrito no Monday
+function warnBoss(t) {
   const w = warned();
   w.add(t.id);
   localStorage.setItem(warnedKey(), JSON.stringify([...w]));
   renderRemind();
-  toast(t.url ? 'Mensagem copiada. Cole nos comentários da tarefa.' : 'Mensagem copiada.');
 }
 
 // ---------- tutorial do token (anima sozinho na tela de login) ----------
