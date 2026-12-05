@@ -435,6 +435,35 @@ function renderList() {
   el.innerHTML = state.groupBy === 'dia' ? renderByDay(list) : renderByTask(list);
 }
 
+// Tempo editado no mês: soma o "Tempo do bloco" das suas tarefas do mês (pelo prazo; sem prazo, pela data de criação).
+// A média divide pelos dias úteis (seg a sex) do mês até hoje; feriado conta como dia útil.
+const SUMMARY_RE = /tempo (dos blocos|total)|duração dos blocos/i; // subtarefas que só repetem a soma dos blocos
+function monthEdit(now = new Date()) {
+  const ym = iso(now).slice(0, 7);
+  const month = (t) => (t.date || (t.createdAt ? iso(new Date(t.createdAt)) : '')).slice(0, 7);
+  const secs = state.tasks.filter((t) => t.seconds && !SUMMARY_RE.test(t.name) && month(t) === ym).reduce((s, t) => s + t.seconds, 0);
+  let days = 0;
+  for (let d = 1; d <= now.getDate(); d++) {
+    const w = new Date(now.getFullYear(), now.getMonth(), d).getDay();
+    if (w && w < 6) days++;
+  }
+  return { secs, avg: days ? secs / days : 0 };
+}
+const fmtHours = (n) => {
+  const m = Math.round(n / 60);
+  return m < 60 ? `${m} min` : `${Math.floor(m / 60)}h${String(m % 60).padStart(2, '0')}`;
+};
+function monthStats() {
+  if (!state.tasks.some((t) => t.timeCol)) return ''; // quadros sem "Tempo do bloco"
+  const { secs, avg } = monthEdit();
+  const box = (n, label, tip) =>
+    `<div class="stat" title="${esc(tip)}"><span class="si">${ICON.clock}</span><span><b>${n}</b><small>${label}</small></span></div>`;
+  return (
+    box(fmtHours(secs), `Editado em ${MES[new Date().getMonth()]}`, `${Math.round(secs)} s somando o tempo do bloco das suas tarefas do mês`) +
+    box(fmtHours(avg), 'Média por dia útil', 'Total do mês dividido pelos dias úteis até hoje (sem sábado e domingo)')
+  );
+}
+
 function renderHello() {
   const h = new Date().getHours();
   const first = (state.me?.name || '').split(/\s+/)[0] || '';
@@ -459,7 +488,8 @@ function renderHello() {
     (state.weekOffset === 0 ? stat('i-today', today, 'Hoje', '', 'today') : '') +
     (late ? stat('i-alert', late, late === 1 ? 'Atrasada' : 'Atrasadas', 'late', 'late') : '') +
     stat('i-list', week.filter(pending).length, 'Pra fazer', '', 'all') +
-    stat('i-done', `${done}/${week.length}`, 'Feitas', '', 'done');
+    stat('i-done', `${done}/${week.length}`, 'Feitas', '', 'done') +
+    monthStats();
   $('#countInfo').innerHTML = `<b>${visibleTasks().length}</b> tarefas na lista`;
 }
 

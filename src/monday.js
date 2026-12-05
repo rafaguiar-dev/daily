@@ -238,7 +238,7 @@ async function buildSources(token, boardIds) {
   return sources;
 }
 
-const ITEM_FIELDS = `id name group { title color } parent_item { id name group { title color } }
+const ITEM_FIELDS = `id name created_at group { title color } parent_item { id name group { title color } }
   column_values(ids:$cols) { id text value
     ... on StatusValue { label index is_done }
     ... on DateValue { date }
@@ -290,6 +290,7 @@ function toTask(it, src, slug) {
         ? { id: String(it.parent_item.id), name: it.parent_item.name, group: it.parent_item.group?.title || '' }
         : null,
     date,
+    createdAt: it.created_at || null,
     status: {
       label: st?.label ?? st?.text ?? '',
       index: st?.index ?? null,
