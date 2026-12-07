@@ -10,7 +10,7 @@ const STG = [
 ];
 const STG_BY = Object.fromEntries(STG.map((s) => [s.k, s]));
 const stgIcon = (s) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${s.i}</svg>`;
-const EST_DAYS = 28;
+const EST_DAYS = 21; // 3 semanas: a passada, esta e a próxima
 const LEFT_W = 450; // coluna fixa da esquerda (demanda + etapas)
 
 const est = {
@@ -342,13 +342,16 @@ function renderPanel() {
   const team = (est.data.team?.length ? est.data.team : Object.entries(est.data.people || {}).map(([id, u]) => ({ id, ...u })))
     .filter((u) => !P.q || u.name.toLowerCase().includes(P.q.toLowerCase()))
     .sort((a, b) => natural(a.name, b.name));
+  const canDate = Boolean(d.dateCol);
   const subRow = (x) => {
     const late = isOpen(x) && x.date && x.date < todayIso();
     return `<li class="${x.status.isDone ? 'done' : ''}">
       <label><input type="checkbox" data-sub="${esc(x.id)}" ${P.sel.has(x.id) ? 'checked' : ''}>
         <span class="est-st" style="--c:${esc(x.status.color)}" title="${esc(x.status.label || 'Sem status')}"></span>
-        <span class="est-sn">${esc(x.name)}<small>${esc(x.status.label || 'Sem status')}${x.date ? ` · <span class="${late ? 'late' : ''}">${late ? 'venceu ' : ''}${shortDate(x.date)}</span>` : ' · sem prazo'}</small></span>
+        <span class="est-sn">${esc(x.name)}<small>${esc(x.status.label || 'Sem status')}</small></span>
       </label>
+      ${canDate ? `<label class="est-date ${late ? 'late' : ''} ${x.date ? '' : 'none'}" title="Mudar o prazo desta subtarefa">${ICON.clock}<span>${x.date ? (late ? 'venceu ' : '') + shortDate(x.date) : 'sem prazo'}</span><input type="date" data-date="${esc(x.id)}" value="${esc(x.date || '')}"></label>`
+        : x.date ? `<small class="muted">${shortDate(x.date)}</small>` : ''}
       ${x.owners.length ? `<span class="stack">${x.owners.slice(0, 3).map((id) => avatarHTML(estPerson(id))).join('')}</span>` : '<span class="est-nobody">ninguém</span>'}
       ${x.url ? `<button class="est-open" data-open="${esc(x.url)}" title="Abrir no Monday">${ICON.ext}</button>` : ''}
     </li>`;
@@ -370,16 +373,24 @@ function renderPanel() {
         <input class="input" data-p="q" placeholder="Buscar no time" value="${esc(P.q)}" autocomplete="off">
         <div class="est-team">${team.map((u) => `<button data-p="add" data-id="${esc(u.id)}" class="${ids.includes(u.id) ? 'in' : ''}">${avatarHTML(u)}<span>${esc(u.name)}</span></button>`).join('') || '<p class="muted tiny">Ninguém com esse nome.</p>'}</div>
       </div>` : ''}
+      ${canDate ? `<h3>Prazo</h3>
+      <div class="est-dates">
+        <input type="date" class="input" data-p="dval" value="${esc(P.dval || '')}">
+        <button class="btn ghost small" data-p="dset" ${P.dval ? '' : 'disabled'}>Pôr nas marcadas</button>
+        <span class="spacer"></span>
+        <button class="btn ghost small" data-p="dminus" title="Adianta 1 dia útil o prazo das marcadas">−1 dia</button>
+        <button class="btn ghost small" data-p="dplus" title="Atrasa 1 dia útil o prazo das marcadas">+1 dia</button>
+      </div>` : ''}
       <h3 class="est-subh">Subtarefas <small>${subs.filter((x) => x.status.isDone).length}/${subs.length} feitas</small>
         <span class="spacer"></span><button class="link-btn" data-p="selopen">Marcar abertas</button><button class="link-btn" data-p="selnone">Nenhuma</button></h3>
-      <p class="muted tiny">Colocar e tirar pessoas vale só pras subtarefas marcadas (${selN}).</p>
+      <p class="muted tiny">Pessoas e prazo mudam só nas subtarefas marcadas (${selN}). Pra mudar uma só, clique na data dela.</p>
       <ul class="est-subs">${subs.map(subRow).join('')}</ul>
     </div>
     ${P.confirm ? `<footer class="est-confirm">
       <span>${P.confirm.text}</span>
       <div class="spacer"></div>
       <button class="btn ghost small" data-p="cancel">Cancelar</button>
-      <button class="btn primary small" data-p="go" ${P.busy ? 'disabled' : ''}>${P.busy ? 'Gravando…' : P.confirm.add ? 'Colocar' : 'Tirar'}</button>
+      <button class="btn primary small" data-p="go" ${P.busy ? 'disabled' : ''}>${P.busy ? 'Gravando…' : P.confirm.go}</button>
     </footer>` : ''}`;
   if (P.picking) {
     const q = $('#estPanel [data-p="q"]');
@@ -398,6 +409,8 @@ function askPeople(personId, add) {
   if (!subs.length) return toast('Marque pelo menos uma subtarefa', true);
   if (!target.length) return toast(add ? `${estPerson(personId).name} já está nas marcadas` : `${estPerson(personId).name} não está nas marcadas`, true);
   P.confirm = {
+    kind: 'people',
+    go: add ? 'Colocar' : 'Tirar',
     add,
     personId,
     ids: target.map((x) => x.id),
@@ -446,6 +459,64 @@ async function applyPeople() {
   const okN = changes.length - bad.size;
   if (bad.size) toast(`${okN} gravadas, ${bad.size} não. ${r.error || r.failed?.[0]?.error || ''}`, true);
   else toast(add ? `${name} entrou em ${okN} ${okN === 1 ? 'subtarefa' : 'subtarefas'}` : `${name} saiu de ${okN} ${okN === 1 ? 'subtarefa' : 'subtarefas'}`);
+  renderEsteira();
+}
+
+// soma dias úteis (pula sábado e domingo)
+function bizAdd(isoDate, n) {
+  let d = parse(isoDate);
+  const step = n < 0 ? -1 : 1;
+  for (let k = Math.abs(n); k > 0; ) { d = addDays(d, step); if (d.getDay() % 6) k--; }
+  return iso(d);
+}
+
+// muda o prazo das marcadas (pede confirmação antes)
+function askDates(pick, what, onlyDated = false) {
+  const P = est.panel;
+  const d = panelDemand();
+  const subs = d.stages[P.k].filter((x) => P.sel.has(x.id) && (!onlyDated || x.date));
+  if (!subs.length) return toast(onlyDated ? 'Nenhuma marcada tem prazo pra mudar' : 'Marque pelo menos uma subtarefa', true);
+  const list = subs.map((x) => ({ id: x.id, date: pick(x) })).filter((c) => c.date && c.date !== subs.find((x) => x.id === c.id).date);
+  if (!list.length) return toast('Já está com esse prazo', true);
+  P.confirm = { kind: 'date', go: 'Mudar prazo', list, text: `Mudar o prazo de ${list.length} ${list.length === 1 ? 'subtarefa' : 'subtarefas'} ${what}?` };
+  P.picking = false;
+  renderPanel();
+}
+
+async function writeDates(list) {
+  const d = panelDemand();
+  const changes = list.map((c) => ({ boardId: d.subBoardId, itemId: c.id, columnId: d.dateCol, date: c.date || '' }));
+  let r;
+  try {
+    r = await mon.setDates(changes);
+  } catch (e) {
+    r = { ok: false, error: e.message, failed: changes.map((c) => ({ id: c.itemId })) };
+  }
+  const bad = new Set((r.failed || []).map((f) => String(f.id)));
+  const all = Object.values(d.stages).flat();
+  for (const c of list) if (!bad.has(String(c.id))) { const x = all.find((s) => s.id === c.id); if (x) x.date = c.date || null; }
+  d.cur = curStage(d);
+  return { ok: list.length - bad.size, bad: bad.size, error: r.error || r.failed?.[0]?.error || '' };
+}
+
+async function applyDates() {
+  const P = est.panel;
+  if (!P?.confirm || P.busy) return;
+  P.busy = true;
+  renderPanel();
+  const r = await writeDates(P.confirm.list);
+  P.busy = false;
+  P.confirm = null;
+  if (r.bad) toast(`${r.ok} gravadas, ${r.bad} não. ${r.error}`, true);
+  else toast(`Prazo mudado em ${r.ok} ${r.ok === 1 ? 'subtarefa' : 'subtarefas'}`);
+  renderEsteira();
+}
+
+// uma subtarefa só: grava direto (é o mesmo que mudar a data no Monday)
+async function saveOneDate(id, date) {
+  const r = await writeDates([{ id, date }]);
+  if (r.bad) toast(`Não deu pra mudar o prazo. ${r.error}`, true);
+  else toast(date ? `Prazo: ${shortDate(date)}` : 'Prazo tirado');
   renderEsteira();
 }
 
@@ -548,6 +619,8 @@ function wireGestao() {
 
   $('#estShade').onclick = closePanel;
   $('#estPanel').addEventListener('click', (e) => {
+    const dc = e.target.closest('.est-date');
+    if (dc) { e.preventDefault(); try { $('input', dc).showPicker(); } catch { $('input', dc).focus(); } return; }
     const b = e.target.closest('[data-p], [data-open]');
     if (!b) return;
     if (b.dataset.open) return mon.openUrl(b.dataset.open);
@@ -559,13 +632,18 @@ function wireGestao() {
     if (a === 'add') return askPeople(b.dataset.id, true);
     if (a === 'rm') return askPeople(b.dataset.id, false);
     if (a === 'cancel') P.confirm = null;
-    if (a === 'go') return applyPeople();
+    if (a === 'go') return P.confirm?.kind === 'date' ? applyDates() : applyPeople();
+    if (a === 'dset') return askDates((x) => P.dval, `pra ${shortDate(P.dval)}`);
+    if (a === 'dminus') return askDates((x) => x.date && bizAdd(x.date, -1), 'em 1 dia útil pra trás', true);
+    if (a === 'dplus') return askDates((x) => x.date && bizAdd(x.date, 1), 'em 1 dia útil pra frente', true);
     if (a === 'selopen') P.sel = new Set(d.stages[P.k].filter(isOpen).map((s) => s.id));
     if (a === 'selnone') P.sel = new Set();
     if (a === 'q') return;
     renderPanel();
   });
   $('#estPanel').addEventListener('change', (e) => {
+    if (e.target.dataset.p === 'dval') { est.panel.dval = e.target.value; est.panel.confirm = null; return renderPanel(); }
+    if (e.target.dataset.date) return saveOneDate(e.target.dataset.date, e.target.value);
     const id = e.target.dataset.sub;
     if (!id || !est.panel) return;
     e.target.checked ? est.panel.sel.add(id) : est.panel.sel.delete(id);

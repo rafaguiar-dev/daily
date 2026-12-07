@@ -19,6 +19,7 @@ contextBridge.exposeInMainWorld('api', {
   gestaoBoards: () => ipcRenderer.invoke('gestao:boards'),
   saveGestaoBoards: (ids) => ipcRenderer.invoke('gestao:saveBoards', ids),
   setPeople: (changes) => ipcRenderer.invoke('gestao:setPeople', changes),
+  setDates: (changes) => ipcRenderer.invoke('gestao:setDates', changes),
   onUpdate: on('tasks:updated'),
 
   // janela sem a barra do Windows

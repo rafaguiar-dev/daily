@@ -582,6 +582,7 @@ async function fetchEsteira(token, boardIds, slug) {
             url: slug ? `https://${slug}.monday.com/boards/${b.id}/pulses/${it.id}` : null,
             subBoardId: String(sb.id),
             peopleCol: col.people,
+            dateCol: col.date,
             stages,
           });
         }

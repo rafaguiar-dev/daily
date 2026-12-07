@@ -249,7 +249,7 @@ async function notifyChanges(tasks) {
   for (const [id, n] of Object.entries(now)) {
     const o = prev[id];
     if (!o || n.done) continue;
-    if (o.d !== n.d) events.push({ title: `Prazo mudou: ${n.n}`, body: `${fmtDay(o.d)} → ${fmtDay(n.d)} · ${n.p}` });
+    if (o.d !== n.d && !mine(id)) events.push({ title: `Prazo mudou: ${n.n}`, body: `${fmtDay(o.d)} → ${fmtDay(n.d)} · ${n.p}` });
     if (!mine(id) && n.l !== o.l && (o.done || DONE_LIKE.test(o.l)) && !DONE_LIKE.test(n.l)) {
       events.push({ title: `Voltou pra você: ${n.n}`, body: `${o.l || 'Feito'} → ${n.l || 'sem status'} · ${n.p}` });
     }
@@ -597,6 +597,24 @@ ipcMain.handle('gestao:setPeople', async (_e, changes) => {
     ownEdits.set(String(c.itemId), Date.now());
     try {
       await monday.setPeople(session.token, c.boardId, c.itemId, c.columnId, c.ids || [], c.teams || []);
+    } catch (e) {
+      if (e.code === 'AUTH') return { ok: false, error: e.message, auth: true };
+      failed.push({ id: c.itemId, error: e.message });
+    }
+  }
+  return { ok: !failed.length, done: list.length - failed.length, failed };
+});
+
+// Mudar prazo: uma gravação por subtarefa ("" ou null deixa sem prazo).
+ipcMain.handle('gestao:setDates', async (_e, changes) => {
+  if (!(await ensureLogin())) return { ok: false, error: 'Entre na sua conta primeiro.' };
+  const list = (Array.isArray(changes) ? changes : []).slice(0, 200);
+  const failed = [];
+  for (const c of list) {
+    if (c.date && !/^\d{4}-\d{2}-\d{2}$/.test(c.date)) { failed.push({ id: c.itemId, error: 'Data inválida' }); continue; }
+    ownEdits.set(String(c.itemId), Date.now());
+    try {
+      await monday.updateColumns(session.token, c.boardId, c.itemId, { [c.columnId]: c.date ? { date: c.date } : null });
     } catch (e) {
       if (e.code === 'AUTH') return { ok: false, error: e.message, auth: true };
       failed.push({ id: c.itemId, error: e.message });

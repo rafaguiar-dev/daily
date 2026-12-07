@@ -761,3 +761,13 @@ body.selecting .suggest-btn { display: none; }
 .gestao-boards { display: grid; gap: 8px; }
 @media (max-width: 1100px) { .est-hero .stats { flex-wrap: wrap; justify-content: flex-end; } .est-hero .stat { min-width: 96px; } }
 .est-ll.k-past b { color: var(--muted); }
+
+/* prazo no painel da etapa */
+.est-dates { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.est-dates .input { box-shadow: none; padding: 6px 10px; font-size: 13px; width: 150px; }
+.est-date { position: relative; flex: none; display: inline-flex; align-items: center; gap: 5px; padding: 4px 9px; border-radius: 9px; font-size: 11.5px; font-weight: 600; color: var(--muted); background: var(--surface-2); border: 1px solid var(--line-2); cursor: pointer; white-space: nowrap; }
+.est-date:hover { color: var(--acc); border-color: var(--acc); background: var(--acc-soft); }
+.est-date svg { width: 12px; height: 12px; }
+.est-date.late { color: var(--late); background: var(--late-soft); border-color: transparent; }
+.est-date.none { color: var(--faint); border-style: dashed; background: transparent; }
+.est-date input { position: absolute; inset: 0; opacity: 0; pointer-events: none; width: 100%; }

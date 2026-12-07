@@ -55,7 +55,7 @@ if (!window.api) {
     const st = (done, doing) => (done ? { label: 'Feito', color: '#00c875', isDone: true } : doing ? { label: 'Em andamento', color: '#fdab3d', isDone: false } : { label: 'A iniciar', color: '#7d8196', isDone: false });
     const subs = (names, from, step, doneN, doingN, owners) =>
       names.map((nm, i) => ({ id: String(++n), name: nm, owners, teams: [], status: st(i < doneN, i >= doneN && i < doneN + doingN), date: from === null ? null : day(from + Math.floor(i * step)), url: null }));
-    const D = (id, name, boardId, boardName, group, stages, wait = false) => ({ id, name, boardId, boardName, group, wait, url: null, subBoardId: 'sb' + boardId, peopleCol: 'person', stages });
+    const D = (id, name, boardId, boardName, group, stages, wait = false) => ({ id, name, boardId, boardName, group, wait, url: null, subBoardId: 'sb' + boardId, peopleCol: 'person', dateCol: 'date', stages });
     const COPY = ['Escrita do roteiro', 'Revisão do roteiro', 'Briefing de edição'];
     const IA = ['Gerar IA: Lead 1', 'Gerar IA: Lead 2', 'Gerar IA: Body', 'Gerar IA: Offer', 'Gerar IA: Close'];
     const ED = ['Editar: Lead 1', 'Editar: Lead 2', 'Editar: Body', 'Editar: Offer', 'Juntar blocos'];
@@ -109,6 +109,7 @@ if (!window.api) {
     getEsteira: async () => { await new Promise((r) => setTimeout(r, 700)); return demoEsteira(); },
     gestaoBoards: async () => ({ boards: [{ id: 'b1', name: '| Produção de vídeos', workspace: 'Minha empresa' }, { id: 'b2', name: '| Páginas e upsells', workspace: 'Minha empresa' }], selected: ['b1', 'b2'] }),
     saveGestaoBoards: async () => ({ ok: true }),
+    setDates: async (ch) => { await new Promise((r) => setTimeout(r, 400)); window.__lastDates = ch; return { ok: true, done: ch.length, failed: [] }; },
     setPeople: async (ch) => { await new Promise((r) => setTimeout(r, 500)); window.__lastPeople = ch; return { ok: true, done: ch.length, failed: [] }; },
     onUpdate: () => {},
   };
