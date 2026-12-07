@@ -240,7 +240,9 @@ function renderMonth() {
   const m0 = today0(); m0.setDate(1);
   const done = state.tasks.filter((t) => t.status.isDone && t.status.at && new Date(t.status.at) >= m0);
   let days = 0;
-  for (let d = new Date(m0); d <= today0(); d = addDays(d, 1)) if (d.getDay() % 6) days++;
+  // dias úteis que já passaram no mês: sem sábado, domingo e feriado nacional
+  const HOLI = ['01-01', '04-21', '05-01', '09-07', '10-12', '11-02', '11-15', '11-20', '12-25'];
+  for (let d = new Date(m0); d <= today0(); d = addDays(d, 1)) if (d.getDay() % 6 && !HOLI.includes(iso(d).slice(5))) days++;
   days = Math.max(days, 1);
   const secs = done.reduce((a, t) => a + (t.seconds || 0), 0);
   const hm = (s) => (s >= 3600 ? `${Math.floor(s / 3600)}h${String(Math.round((s % 3600) / 60)).padStart(2, '0')}` : `${Math.round(s / 60)} min`);
@@ -248,9 +250,9 @@ function renderMonth() {
   const showTime = secs > 0 && !isAds();
   el.hidden = !state.updatedAt;
   el.innerHTML = `<span class="ms-m">${MES[m0.getMonth()]}</span><b>${done.length}</b> ${done.length === 1 ? 'feita' : 'feitas'}${
-    showTime ? `<i></i><b>${hm(secs)}</b> editado` : ''}<i></i>por dia: <b>${avg}</b> ${avg === '1' ? 'tarefa' : 'tarefas'}${showTime ? ` e <b>${hm(secs / days)}</b>` : ''}`;
-  el.title = `Em ${MES[m0.getMonth()]}: ${done.length} tarefas finalizadas em ${days} ${days === 1 ? 'dia útil' : 'dias úteis'}` +
-    (secs ? `\nTempo editado: ${hm(secs)} (média de ${hm(secs / days)} por dia útil)` : '') + '\nConta pela data em que a tarefa virou feita.';
+    showTime ? `<i></i><b>${hm(secs)}</b> editado` : ''}<i></i>média <b>${showTime ? hm(secs / days) : avg + (avg === '1' ? ' tarefa' : ' tarefas')}</b> por dia`;
+  el.title = `Em ${MES[m0.getMonth()]}: ${done.length} tarefas finalizadas em ${days} ${days === 1 ? 'dia útil' : 'dias úteis'} até hoje` +
+    (secs ? `\nTempo editado: ${hm(secs)} ÷ ${days} dias úteis = ${hm(secs / days)} por dia` : '') + '\nDias úteis: sem sábado, domingo e feriado. Conta pela data em que a tarefa virou feita.';
 }
 
 function renderUpdated() {
