@@ -248,7 +248,7 @@ function renderMonth() {
   const showTime = secs > 0 && !isAds();
   el.hidden = !state.updatedAt;
   el.innerHTML = `<span class="ms-m">${MES[m0.getMonth()]}</span><b>${done.length}</b> ${done.length === 1 ? 'feita' : 'feitas'}${
-    showTime ? `<i></i><b>${hm(secs)}</b> editado` : ''}<i></i>média <b>${avg}</b> por dia`;
+    showTime ? `<i></i><b>${hm(secs)}</b> editado` : ''}<i></i>por dia: <b>${avg}</b> ${avg === '1' ? 'tarefa' : 'tarefas'}${showTime ? ` e <b>${hm(secs / days)}</b>` : ''}`;
   el.title = `Em ${MES[m0.getMonth()]}: ${done.length} tarefas finalizadas em ${days} ${days === 1 ? 'dia útil' : 'dias úteis'}` +
     (secs ? `\nTempo editado: ${hm(secs)} (média de ${hm(secs / days)} por dia útil)` : '') + '\nConta pela data em que a tarefa virou feita.';
 }
