@@ -108,6 +108,7 @@
         <button id="thisWeek" class="link-btn" hidden>Voltar pra esta semana</button>
       </div>
       <div class="spacer"></div>
+      <span id="monthStat" class="month-stat" hidden></span>
       <label class="search-box"><svg><use href="#i-search"/></svg><input id="search" type="search" placeholder="Buscar tarefa"></label>
       <span id="updated" class="updated"></span>
       <button id="refresh" class="icon-btn" title="Atualizar (Ctrl+R)"></button>
@@ -280,6 +281,23 @@
       </div>
       <div class="modal-foot"><div class="spacer"></div><button type="button" id="profileLater" class="btn ghost">Depois</button></div>
     </div>
+  </div>
+
+  <button id="suggestBtn" class="suggest-btn" title="Mandar uma sugestão pro time do Daily"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6M10 21h4"/><path d="M12 3a6 6 0 0 0-3.6 10.8c.6.5 1 1.2 1.1 2V16h5v-.2c.1-.8.5-1.5 1.1-2A6 6 0 0 0 12 3z"/></svg><span>Sugestões</span></button>
+  <div id="suggestShade" class="shade" hidden></div>
+  <div id="suggest" class="modal suggest" hidden role="dialog" aria-modal="true" aria-labelledby="suggestTitle">
+    <form id="suggestForm" class="remind-body">
+      <div class="modal-head">
+        <h2 id="suggestTitle">Sugestão pro Daily</h2>
+        <p class="muted tiny">O que faria o app te ajudar mais? Bug, ideia, coisa que incomoda. O time lê tudo e vai fazendo as atualizações.</p>
+      </div>
+      <textarea id="suggestText" class="input" rows="6" maxlength="2000" placeholder="Ex.: queria ver as tarefas da semana que vem já na segunda…"></textarea>
+      <p class="muted tiny" id="suggestInfo">Dá pra mandar 1 sugestão a cada 10 minutos.</p>
+      <div class="modal-foot"><div class="spacer"></div>
+        <button type="button" id="suggestCancel" class="btn ghost">Cancelar</button>
+        <button type="submit" id="suggestGo" class="btn primary">Enviar</button>
+      </div>
+    </form>
   </div>
 
   <div id="remindShade" class="shade" hidden></div>

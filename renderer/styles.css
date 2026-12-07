@@ -560,3 +560,34 @@ body.selecting .toast { bottom: 84px; }
 .profiles.big button .pi { width: 40px; height: 40px; border-radius: 13px; }
 .profiles.big button .pi > svg { width: 21px; height: 21px; }
 .board-list.all .board-item { opacity: .6; cursor: default; }
+
+/* sem prazo */
+.day.nodate { background: color-mix(in srgb, #f5a524 12%, transparent); border-color: color-mix(in srgb, #f5a524 35%, transparent); }
+.day.nodate .dow, .day.nodate .count { color: #e08f00; }
+:root[data-theme="dark"] .day.nodate .dow, :root[data-theme="dark"] .day.nodate .count { color: #ffbe4d; }
+.day.nodate.sel { outline-color: #f5a524; }
+.stat.nodate .si { background: color-mix(in srgb, #f5a524 16%, transparent); color: #e08f00; }
+.stat.nodate b { color: #e08f00; }
+:root[data-theme="dark"] .stat.nodate b, :root[data-theme="dark"] .stat.nodate .si { color: #ffbe4d; }
+.due.nodate { color: #e08f00; font-weight: 700; }
+:root[data-theme="dark"] .due.nodate { color: #ffbe4d; }
+.day-section.nodate > h3 { color: #e08f00; }
+:root[data-theme="dark"] .day-section.nodate > h3 { color: #ffbe4d; }
+
+/* resumo do mês na barra de cima */
+.month-stat { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; font-size: 12px; color: var(--muted); padding: 6px 11px; border-radius: 999px; background: var(--surface); border: 1px solid var(--line); cursor: default; }
+.month-stat b { color: var(--text); font-weight: 700; }
+.month-stat .ms-m { text-transform: uppercase; letter-spacing: .08em; font-size: 10.5px; font-weight: 700; color: var(--acc); margin-right: 3px; }
+.month-stat i { width: 3px; height: 3px; border-radius: 50%; background: var(--faint); margin: 0 3px; }
+@media (max-width: 1100px) { .month-stat { display: none; } }
+
+/* botão de sugestões */
+.suggest-btn { position: fixed; right: 22px; bottom: 22px; z-index: 30; display: flex; align-items: center; gap: 0; height: 44px; min-width: 44px; padding: 0 12px; border-radius: 999px; border: 1px solid var(--line); background: var(--surface); color: var(--acc); box-shadow: 0 8px 24px rgba(0,0,0,.18); -webkit-app-region: no-drag; transition: gap .2s, padding .2s; }
+.suggest-btn svg { width: 20px; height: 20px; flex: none; }
+.suggest-btn span { max-width: 0; overflow: hidden; white-space: nowrap; font-weight: 600; font-size: 13px; transition: max-width .25s; }
+.suggest-btn:hover { gap: 8px; padding: 0 16px 0 13px; }
+.suggest-btn:hover span { max-width: 100px; }
+body.selecting .suggest-btn { display: none; }
+.modal.suggest { z-index: 41; width: 480px; }
+#suggestShade { z-index: 40; }
+#suggestText { resize: vertical; min-height: 120px; font: inherit; font-size: 14px; line-height: 1.45; box-shadow: none; }

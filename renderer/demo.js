@@ -28,7 +28,7 @@ if (!window.api) {
       owners: name.includes('Lead') ? ['1', '2'] : ['1'], reviewers: name.includes('Kick') ? [] : ['3'],
       docs: parent.id === 'p1' ? [{ name: 'Escrita Funil VSL', url: 'https://docs.google.com/document/d/a' }, { name: 'Escrita DMP', url: 'https://docs.google.com/document/d/b' }, { name: '[Call] Revisão DMP', url: 'https://docs.google.com/document/d/c' }] : parent.id === 'p2' ? [{ name: 'Briefing de edição', url: 'https://docs.google.com/document/d/d' }] : [],
       copy: parent.id === 'p1' ? 'https://docs.google.com/document/d/a' : null,
-      group: '', parent, date: day(d), status: { label: o.label, index: o.index, color: o.color, isDone: o.isDone }, url: null,
+      group: '', parent, date: d === null ? null : day(d), status: { label: o.label, index: o.index, color: o.color, isDone: o.isDone, at: o.isDone ? new Date(Date.now() - id * 3600e3).toISOString() : null }, url: null,
     };
   };
   const tasks = [
@@ -46,6 +46,7 @@ if (!window.api) {
     ...['AD_01_H1_TM', 'AD_01_H2_TM', 'AD_01_H3_TM'].map((n, i) => mk(P4, `[ADS] Gerar IA: ${n}`, 0, i === 0 ? 'Feito' : i === 1 ? 'Em andamento' : 'A iniciar')),
     ...['AD_02_H1_TM', 'AD_02_H2_TM', 'AD_02_H3_TM'].map((n) => mk(P4, `[ADS] Gerar IA: ${n}`, 1, 'A iniciar')),
     mk(P4, '[ADS] Copy Remessa', 0, 'Em andamento'),
+    mk(P1, 'Tempo dos Blocos (IA)', null, 'A iniciar'),
   ];
   const people = { 1: { name: 'Você', photo: null }, 2: { name: 'Bia Lima', photo: null }, 3: { name: 'Caio Reis', photo: null } };
   const data = () => ({ loggedIn: true, me: { id: '1', name: 'Você', photo: null }, tasks, options: { sb1: opts }, people, errors: [], updatedAt: Date.now() });
@@ -73,6 +74,8 @@ if (!window.api) {
     onSound: () => {}, onAlert: () => {}, onRemind: (fn) => { if (location.search.includes('remind')) setTimeout(fn, 3500); },
     getUpdate: async () => ({ state: 'dev' }), checkUpdate: async () => ({ state: 'dev' }), installUpdate: async () => {}, onUpdateState: () => {},
     openUrl: async () => {},
+    sendSuggestion: async (t) => { await new Promise((r) => setTimeout(r, 600)); window.__lastSuggestion = t; return { ok: true }; },
+    suggestWait: async () => 0,
     onUpdate: () => {},
   };
 }

@@ -240,7 +240,7 @@ async function buildSources(token, boardIds) {
 
 const ITEM_FIELDS = `id name group { title color } parent_item { id name group { title color } }
   column_values(ids:$cols) { id text value
-    ... on StatusValue { label index is_done }
+    ... on StatusValue { label index is_done updated_at }
     ... on DateValue { date }
     ... on PeopleValue { persons_and_teams { id kind } } }`;
 
@@ -295,6 +295,7 @@ function toTask(it, src, slug) {
       index: st?.index ?? null,
       color: opt?.color || '#797e93',
       isDone: Boolean(st?.is_done || opt?.isDone),
+      at: st?.updated_at || null, // quando o status mudou por último (no feito = quando foi finalizada)
     },
     url: slug ? `https://${slug}.monday.com/boards/${src.boardId}/pulses/${it.id}` : null,
   };
@@ -428,4 +429,52 @@ async function getMentions(token, meId, sinceMs) {
   return out.sort((a, b) => a.at - b.at);
 }
 
-module.exports = { MondayError, gql, getMe, getUsers, listBoards, buildSources, fetchMine, setStatus, updateColumns, getMentions };
+// ---------- sugestões: viram subelemento da tarefa "APP DAILY (NÃO APAGAR)" ----------
+const SUGGEST_ITEM = '13734244198';
+const escHtml = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+async function sendSuggestion(token, text, who, version) {
+  // confere que é mesmo a tarefa certa antes de escrever qualquer coisa
+  const d = await gql(token, `query($i:[ID!]){ items(ids:$i){ id name state } }`, { i: [SUGGEST_ITEM] });
+  const it = d.items?.[0];
+  if (!it || it.state === 'deleted' || !/app daily/i.test(it.name)) throw new MondayError('Não achei a tarefa de sugestões no Monday');
+  const flat = text.replace(/\s+/g, ' ').trim();
+  const name = flat.length > 200 ? flat.slice(0, 197) + '…' : flat;
+  const body = `${escHtml(text).replace(/\n/g, '<br>')}<br><br>— ${escHtml(who)}, pelo Daily v${escHtml(version)}`;
+  let target;
+  try {
+    const r = await gql(token, `mutation($p:ID!, $n:String!){ create_subitem(parent_item_id:$p, item_name:$n){ id } }`, { p: SUGGEST_ITEM, n: name }, 0);
+    target = r.create_subitem.id;
+  } catch (e) {
+    if (e.code === 'AUTH' || e.code === 'NETWORK') throw e;
+    target = null; // sem permissão pra criar subelemento: vira comentário na própria tarefa
+  }
+  try {
+    await gql(token, `mutation($i:ID!, $b:String!){ create_update(item_id:$i, body:$b){ id } }`, { i: target || SUGGEST_ITEM, b: body }, 0);
+  } catch (e) {
+    if (!target) throw e;
+  }
+  return { as: target ? 'subitem' : 'update' };
+}
+
+// Tarefas que sumiram da sua lista: você ainda é o responsável? (null = apagada/arquivada, não avisa)
+async function stillMine(token, list, meId) {
+  const out = {};
+  for (let i = 0; i < list.length; i += 50) {
+    const part = list.slice(i, i + 50);
+    const d = await gql(
+      token,
+      `query($i:[ID!]){ items(ids:$i){ id state column_values(types:[people]){ id ... on PeopleValue { persons_and_teams { id kind } } } } }`,
+      { i: part.map((x) => x.id) }
+    );
+    const got = new Map((d.items || []).map((it) => [String(it.id), it]));
+    for (const x of part) {
+      const it = got.get(String(x.id));
+      if (!it || it.state !== 'active') { out[x.id] = null; continue; }
+      const col = it.column_values.find((c) => c.id === x.peopleCol);
+      out[x.id] = col ? isMine(col, meId) : null;
+    }
+  }
+  return out;
+}
+
+module.exports = { MondayError, gql, getMe, getUsers, listBoards, buildSources, fetchMine, setStatus, updateColumns, getMentions, sendSuggestion, stillMine };

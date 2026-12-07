@@ -215,6 +215,64 @@ function notifyNew(tasks) {
   session.seen = ids;
 }
 
+// ---------- avisos de mudança: prazo, saiu da demanda, voltou da revisão ----------
+// Guarda como cada tarefa estava (em arquivo, pra avisar também o que mudou com o app fechado).
+const ownEdits = new Map(); // id -> quando a própria pessoa mudou pelo app (não avisa)
+const DONE_LIKE = /revis|finaliz|conclu|aprovad|entregue|feito/i;
+const fmtDay = (d) => {
+  if (!d) return 'sem prazo';
+  const [y, m, dd] = d.split('-').map(Number);
+  const dt = new Date(y, m - 1, dd);
+  return `${['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'][dt.getDay()]} ${dd}/${m}`;
+};
+const shortParent = (t) => (t.parent ? t.parent.name.split('|').map((x) => x.trim()).filter(Boolean).slice(1, 3).join(' · ') : t.boardName);
+function readSnap() {
+  try {
+    const s = JSON.parse(fs.readFileSync(file('snapshot.json'), 'utf8'));
+    return s.me === String(session.me.id) ? s.tasks : null;
+  } catch {
+    return null;
+  }
+}
+async function notifyChanges(tasks) {
+  const prev = session.snap || readSnap();
+  const now = {};
+  for (const t of tasks) {
+    now[t.id] = { d: t.date || '', l: t.status.label || '', done: t.status.isDone, n: t.name, p: shortParent(t), b: t.boardId };
+  }
+  session.snap = now;
+  try { fs.writeFileSync(file('snapshot.json'), JSON.stringify({ me: String(session.me.id), tasks: now })); } catch {}
+  if (!prev) return;
+
+  const events = [];
+  const mine = (id) => Date.now() - (ownEdits.get(id) || 0) < 15 * 60000;
+  for (const [id, n] of Object.entries(now)) {
+    const o = prev[id];
+    if (!o || n.done) continue;
+    if (o.d !== n.d) events.push({ title: `Prazo mudou: ${n.n}`, body: `${fmtDay(o.d)} → ${fmtDay(n.d)} · ${n.p}` });
+    if (!mine(id) && n.l !== o.l && (o.done || DONE_LIKE.test(o.l)) && !DONE_LIKE.test(n.l)) {
+      events.push({ title: `Voltou pra você: ${n.n}`, body: `${o.l || 'Feito'} → ${n.l || 'sem status'} · ${n.p}` });
+    }
+  }
+  // sumiu da lista: confere no Monday se tiraram você (apagada ou quadro desmarcado não avisa)
+  const gone = Object.entries(prev).filter(([id, o]) => !now[id] && !o.done);
+  if (gone.length && gone.length <= 60) {
+    const col = (b) => session.sources?.find((x) => x.boardId === b)?.peopleCol;
+    const ask = gone.map(([id, o]) => ({ id, peopleCol: col(o.b) })).filter((x) => x.peopleCol);
+    try {
+      const res = await monday.stillMine(session.token, ask, session.me.id);
+      for (const x of ask) if (res[x.id] === false) events.push({ title: `Você saiu da demanda: ${prev[x.id].n}`, body: `Tiraram você de responsável · ${prev[x.id].p}` });
+    } catch (e) {
+      console.log('[saiu]', e.message);
+    }
+  }
+  if (!events.length) return;
+  if (events.length > 3) {
+    return alert({ title: `${events.length} mudanças nas suas tarefas`, body: events.slice(0, 3).map((e) => e.title).join(' · ') });
+  }
+  for (const e of events) alert(e);
+}
+
 async function checkMentions() {
   const since = readConfig().mentionsSince;
   if (!since) {
@@ -339,6 +397,13 @@ async function refresh(push = false) {
       if (!(await ensureLogin())) return { loggedIn: false };
       const data = await loadTasks();
       notifyNew(data.tasks);
+      if (!data.needBoards) {
+        try {
+          await notifyChanges(data.tasks);
+        } catch (e) {
+          console.log('[mudanças]', e.message);
+        }
+      }
       try {
         await checkMentions();
       } catch (e) {
@@ -422,7 +487,7 @@ ipcMain.handle('auth:login', async (_e, token) => {
   try {
     const me = await monday.getMe(token);
     await saveToken(token);
-    Object.assign(session, { token, me, slug: me.account?.slug || null, sources: null, seen: null });
+    Object.assign(session, { token, me, slug: me.account?.slug || null, sources: null, seen: null, snap: null });
     return { ok: true };
   } catch (e) {
     return { ok: false, error: e.code === 'AUTH' ? 'Esse token não funcionou. Confere se copiou inteiro.' : e.message };
@@ -433,7 +498,7 @@ ipcMain.handle('auth:logout', () => {
   try {
     fs.rmSync(file('token.bin'), { force: true });
   } catch {}
-  Object.assign(session, { token: null, me: null, slug: null, sources: null, seen: null, last: null, users: {} });
+  Object.assign(session, { token: null, me: null, slug: null, sources: null, seen: null, last: null, users: {}, snap: null });
   return { ok: true };
 });
 
@@ -451,6 +516,7 @@ ipcMain.handle('boards:save', (_e, ids, all = false) => {
 });
 
 ipcMain.handle('tasks:setStatus', async (_e, { boardId, itemId, columnId, index }) => {
+  ownEdits.set(String(itemId), Date.now());
   try {
     await monday.setStatus(session.token, boardId, itemId, columnId, index);
     return { ok: true };
@@ -461,6 +527,7 @@ ipcMain.handle('tasks:setStatus', async (_e, { boardId, itemId, columnId, index 
 
 // Concluir: status + tempo do bloco + link, numa gravação só.
 ipcMain.handle('tasks:finish', async (_e, { boardId, itemId, statusCol, index, timeCol, seconds, linkCol, url, linkText }) => {
+  ownEdits.set(String(itemId), Date.now());
   const values = {};
   if (statusCol) values[statusCol] = { index: Number(index) };
   if (timeCol && Number.isFinite(seconds) && seconds > 0) values[timeCol] = String(Math.round(seconds));
@@ -472,6 +539,25 @@ ipcMain.handle('tasks:finish', async (_e, { boardId, itemId, statusCol, index, t
     return { ok: false, error: e.message };
   }
 });
+
+// sugestão: no máximo 1 a cada 10 minutos (contra trolagem)
+const SUGGEST_GAP = 10 * 60000;
+ipcMain.handle('suggest:send', async (_e, text) => {
+  const txt = String(text || '').trim().slice(0, 2000);
+  if (txt.length < 5) return { ok: false, error: 'Escreve um pouco mais.' };
+  const last = readConfig().lastSuggestionAt || 0;
+  const left = last + SUGGEST_GAP - Date.now();
+  if (left > 0) return { ok: false, wait: Math.ceil(left / 60000), error: `Espera ${Math.ceil(left / 60000)} min pra mandar outra.` };
+  if (!(await ensureLogin())) return { ok: false, error: 'Entre na sua conta primeiro.' };
+  try {
+    const r = await monday.sendSuggestion(session.token, txt, session.me.name, app.getVersion());
+    writeConfig({ lastSuggestionAt: Date.now() });
+    return { ok: true, ...r };
+  } catch (e) {
+    return { ok: false, error: e.message };
+  }
+});
+ipcMain.handle('suggest:wait', () => Math.max(0, Math.ceil(((readConfig().lastSuggestionAt || 0) + SUGGEST_GAP - Date.now()) / 60000)));
 
 ipcMain.handle('open:url', (_e, url) => {
   if (/^https:\/\//i.test(String(url))) shell.openExternal(url);

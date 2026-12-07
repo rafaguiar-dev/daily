@@ -11,6 +11,8 @@ contextBridge.exposeInMainWorld('api', {
   setStatus: (args) => ipcRenderer.invoke('tasks:setStatus', args),
   finish: (args) => ipcRenderer.invoke('tasks:finish', args),
   openUrl: (url) => ipcRenderer.invoke('open:url', url),
+  sendSuggestion: (text) => ipcRenderer.invoke('suggest:send', text),
+  suggestWait: () => ipcRenderer.invoke('suggest:wait'),
   onUpdate: on('tasks:updated'),
 
   // janela sem a barra do Windows

@@ -67,7 +67,7 @@ const weekStart = (off) => addDays(today0(), -dowIdx(today0()) + off * 7);
 const daysBetween = (a, b) => Math.round((b - a) / 86400000);
 
 function dueInfo(t) {
-  if (!t.date) return { txt: 'Sem prazo', cls: '' };
+  if (!t.date) return { txt: 'Sem prazo', cls: t.status.isDone ? '' : 'nodate' };
   const d = parse(t.date);
   const diff = daysBetween(today0(), d);
   if (diff < 0 && !t.status.isDone) return { txt: `Atrasada · ${-diff}d`, cls: 'late' };
@@ -83,6 +83,7 @@ const progressOpt = (t) => {
   return o.find((x) => /^em (progresso|andamento)$/i.test(x.label.trim())) || o.find((x) => !x.isDone && /progresso|andamento/i.test(x.label)) || null;
 };
 const isLate = (t) => t.date && !t.status.isDone && t.date < iso(today0());
+const isNoDate = (t) => !t.date && !t.status.isDone;
 
 // ---------- perfil: cada área tem seu jeito ----------
 // ADS: os hooks do mesmo AD viram uma tarefa só (com H1, H2, H3) e concluir não pede o tempo editado.
@@ -187,6 +188,7 @@ function weekTasks() {
   const e = iso(addDays(weekStart(state.weekOffset), 6));
   return state.tasks.filter((t) => {
     if (t.date && t.date >= s && t.date <= e) return true;
+    if (state.weekOffset === 0 && isNoDate(t)) return true; // marcada em você e sem prazo: sempre aparece
     if (state.weekOffset === 0 && t.date && t.date > e && t.date <= aheadEnd()) return true;
     // atrasadas: só as de até 14 dias atrás (as mais velhas costumam ser lixo esquecido)
     return state.weekOffset === 0 && t.date && t.date < s && t.date >= iso(addDays(today0(), -LATE_DAYS)) && !t.status.isDone;
@@ -199,7 +201,8 @@ function visibleTasks() {
     if (state.hideDone && t.status.isDone) return false;
     if (state.filter === 'late' && !isLate(t)) return false;
     if (state.filter === 'next' && !isNext(t)) return false;
-    if (state.filter && state.filter !== 'late' && state.filter !== 'next' && t.date !== state.filter) return false;
+    if (state.filter === 'nodate' && !isNoDate(t)) return false;
+    if (state.filter && !['late', 'next', 'nodate'].includes(state.filter) && t.date !== state.filter) return false;
     if (q && !`${t.name} ${t.parent?.name || ''} ${t.boardName}`.toLowerCase().includes(q)) return false;
     return true;
   });
@@ -219,15 +222,35 @@ function renderHeader() {
     $('#userChip').hidden = false;
   }
   renderUpdated();
+  renderMonth();
   $('#groupSeg').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.g === state.groupBy));
   $('#hideDone').checked = state.hideDone;
 
   const chip = $('#filterChip');
   if (!state.filter) chip.innerHTML = '';
   else {
-    const label = state.filter === 'late' ? 'Atrasadas' : state.filter === 'next' ? 'Semana que vem' : (() => { const d = parse(state.filter); return `${DOW_LONG[dowIdx(d)]}, ${d.getDate()}`; })();
+    const label = state.filter === 'late' ? 'Atrasadas' : state.filter === 'next' ? 'Semana que vem' : state.filter === 'nodate' ? 'Sem prazo' : (() => { const d = parse(state.filter); return `${DOW_LONG[dowIdx(d)]}, ${d.getDate()}`; })();
     chip.innerHTML = `<span class="chip">${esc(label)}<button data-act="clear" title="Tirar filtro">×</button></span>`;
   }
+}
+
+// resumo do mês: finalizadas (pela data em que o status virou feito), tempo editado e média por dia útil
+function renderMonth() {
+  const el = $('#monthStat');
+  const m0 = today0(); m0.setDate(1);
+  const done = state.tasks.filter((t) => t.status.isDone && t.status.at && new Date(t.status.at) >= m0);
+  let days = 0;
+  for (let d = new Date(m0); d <= today0(); d = addDays(d, 1)) if (d.getDay() % 6) days++;
+  days = Math.max(days, 1);
+  const secs = done.reduce((a, t) => a + (t.seconds || 0), 0);
+  const hm = (s) => (s >= 3600 ? `${Math.floor(s / 3600)}h${String(Math.round((s % 3600) / 60)).padStart(2, '0')}` : `${Math.round(s / 60)} min`);
+  const avg = (done.length / days).toLocaleString('pt-BR', { maximumFractionDigits: 1 });
+  const showTime = secs > 0 && !isAds();
+  el.hidden = !state.updatedAt;
+  el.innerHTML = `<span class="ms-m">${MES[m0.getMonth()]}</span><b>${done.length}</b> ${done.length === 1 ? 'feita' : 'feitas'}${
+    showTime ? `<i></i><b>${hm(secs)}</b> editado` : ''}<i></i>média <b>${avg}</b> por dia`;
+  el.title = `Em ${MES[m0.getMonth()]}: ${done.length} tarefas finalizadas em ${days} ${days === 1 ? 'dia útil' : 'dias úteis'}` +
+    (secs ? `\nTempo editado: ${hm(secs)} (média de ${hm(secs / days)} por dia útil)` : '') + '\nConta pela data em que a tarefa virou feita.';
 }
 
 function renderUpdated() {
@@ -258,6 +281,12 @@ function renderStrip() {
     html += `<button class="day late${state.filter === 'late' ? ' sel' : ''}" data-day="late">
       <span class="dow">Atrasadas</span><span class="num">antes desta semana</span>
       <span class="count">${late.length}</span>${bar(late)}</button>`;
+  }
+  const nod = state.weekOffset === 0 ? all.filter(isNoDate) : [];
+  if (nod.length) {
+    html += `<button class="day nodate${state.filter === 'nodate' ? ' sel' : ''}" data-day="nodate" title="Tarefas em que você é responsável, mas ninguém pôs prazo">
+      <span class="dow">Sem prazo</span><span class="num">peça uma data</span>
+      <span class="count">${nod.length}</span>${bar(nod)}</button>`;
   }
   for (let i = 0; i < 7; i++) {
     const d = addDays(s, i);
@@ -400,6 +429,8 @@ function renderByDay(list) {
   const sections = [];
   const late = list.filter((t) => t.date && t.date < s);
   if (late.length) sections.push({ title: 'Atrasadas', sub: 'de antes desta semana', items: late, cls: 'late' });
+  const nod = list.filter((t) => !t.date);
+  if (nod.length) sections.push({ title: 'Sem prazo', sub: 'peça uma data pro gestor', items: nod, cls: 'nodate' });
   const last = state.weekOffset === 0 ? aheadEnd() : weekEnd();
   for (let i = 0; iso(addDays(weekStart(state.weekOffset), i)) <= last; i++) {
     const d = addDays(weekStart(state.weekOffset), i);
@@ -446,6 +477,7 @@ function renderHello() {
   const today = state.tasks.filter((t) => t.date === tI && pending(t)).length;
   const tomorrow = state.tasks.filter((t) => t.date === tmI && pending(t)).length;
   const late = week.filter(isLate).length;
+  const nodate = week.filter(isNoDate).length;
   const done = week.filter((t) => t.status.isDone).length;
   const plural = (n, a, b) => `${n} ${n === 1 ? a : b}`;
   let title;
@@ -458,6 +490,7 @@ function renderHello() {
   $('#stats').innerHTML =
     (state.weekOffset === 0 ? stat('i-today', today, 'Hoje', '', 'today') : '') +
     (late ? stat('i-alert', late, late === 1 ? 'Atrasada' : 'Atrasadas', 'late', 'late') : '') +
+    (nodate ? stat('i-alert', nodate, 'Sem prazo', 'nodate', 'nodate') : '') +
     stat('i-list', week.filter(pending).length, 'Pra fazer', '', 'all') +
     stat('i-done', `${done}/${week.length}`, 'Feitas', '', 'done');
   $('#countInfo').innerHTML = `<b>${visibleTasks().length}</b> tarefas na lista`;
@@ -864,6 +897,7 @@ function wire() {
     if (!a) return;
     if (a === 'today') state.filter = state.filter === iso(today0()) ? null : iso(today0());
     if (a === 'late') state.filter = state.filter === 'late' ? null : 'late';
+    if (a === 'nodate') state.filter = state.filter === 'nodate' ? null : 'nodate';
     if (a === 'all') state.filter = null;
     if (a === 'done') { state.hideDone = !state.hideDone; localStorage.setItem('hideDone', state.hideDone ? '1' : '0'); }
     render();
@@ -948,6 +982,7 @@ function wire() {
     if (e.key === 'Escape') {
       if (!$('#pop').hidden) return ($('#pop').hidden = true);
       if (!$('#profileAsk').hidden) return closeProfileAsk();
+      if (!$('#suggest').hidden) return closeSuggest();
       closeDrawer();
       if (finishing) closeFinish();
       else if (!$('#remind').hidden) closeRemind();
@@ -1184,8 +1219,44 @@ function closeProfileAsk() {
   $('#profileAsk').hidden = true;
 }
 
+// ---------- sugestões ----------
+async function openSuggest() {
+  $('#suggestShade').hidden = false;
+  $('#suggest').hidden = false;
+  const wait = await mon.suggestWait();
+  $('#suggestInfo').textContent = wait ? `Você mandou uma há pouco. Dá pra mandar outra em ${wait} min.` : 'Dá pra mandar 1 sugestão a cada 10 minutos.';
+  $('#suggestInfo').className = 'muted tiny';
+  $('#suggestGo').disabled = Boolean(wait);
+  $('#suggestText').focus();
+}
+function closeSuggest() {
+  $('#suggestShade').hidden = true;
+  $('#suggest').hidden = true;
+}
+async function sendSuggest() {
+  const txt = $('#suggestText').value.trim();
+  if (txt.length < 5) return toast('Escreve um pouco mais', true);
+  $('#suggestGo').disabled = true;
+  $('#suggestGo').textContent = 'Enviando…';
+  const r = await mon.sendSuggestion(txt);
+  $('#suggestGo').textContent = 'Enviar';
+  if (!r.ok) {
+    $('#suggestGo').disabled = Boolean(r.wait);
+    $('#suggestInfo').textContent = r.error;
+    $('#suggestInfo').className = 'tiny error';
+    return;
+  }
+  $('#suggestText').value = '';
+  closeSuggest();
+  toast('Sugestão enviada. Valeu!');
+}
+
 function wireApp() {
   setMaxIcon(false);
+  $('#suggestBtn').onclick = openSuggest;
+  $('#suggestShade').onclick = closeSuggest;
+  $('#suggestCancel').onclick = closeSuggest;
+  $('#suggestForm').onsubmit = (e) => { e.preventDefault(); if (!$('#suggestGo').disabled) sendSuggest(); };
   drawProfile();
   document.addEventListener('click', (e) => {
     const b = e.target.closest('[data-profile]');
