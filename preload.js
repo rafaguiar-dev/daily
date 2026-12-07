@@ -13,6 +13,12 @@ contextBridge.exposeInMainWorld('api', {
   openUrl: (url) => ipcRenderer.invoke('open:url', url),
   sendSuggestion: (text) => ipcRenderer.invoke('suggest:send', text),
   suggestWait: () => ipcRenderer.invoke('suggest:wait'),
+
+  // gestão: a esteira do time
+  getEsteira: () => ipcRenderer.invoke('gestao:get'),
+  gestaoBoards: () => ipcRenderer.invoke('gestao:boards'),
+  saveGestaoBoards: (ids) => ipcRenderer.invoke('gestao:saveBoards', ids),
+  setPeople: (changes) => ipcRenderer.invoke('gestao:setPeople', changes),
   onUpdate: on('tasks:updated'),
 
   // janela sem a barra do Windows

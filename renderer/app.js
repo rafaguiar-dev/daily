@@ -500,6 +500,7 @@ function renderHello() {
 
 function render() {
   renderHeader();
+  if (isEsteira()) { renderEsteira(); return; } // modo gestão: a tela é a esteira do time
   renderHello();
   renderStrip();
   renderList();
@@ -828,6 +829,7 @@ async function openDrawer() {
   $('#shade').hidden = false;
   $('#drawer').hidden = false;
   loadAppPrefs();
+  drawGestaoSettings();
   $('#boardList').innerHTML = '<p class="muted" style="padding:10px">Carregando quadros…</p>';
   try {
     const { boards, selected, all } = await mon.listBoards();
@@ -889,7 +891,7 @@ function wire() {
   $('#prev').onclick = () => { state.weekOffset--; state.filter = null; render(); };
   $('#next').onclick = () => { state.weekOffset++; state.filter = null; render(); };
   $('#thisWeek').onclick = () => { state.weekOffset = 0; state.filter = null; render(); };
-  $('#refresh').onclick = load;
+  $('#refresh').onclick = () => (isEsteira() ? loadEsteira() : load());
   $('#settings').onclick = openDrawer;
   $('#styleSeg').onclick = (e) => { const v = e.target.closest('button')?.dataset.style; if (v) setPref('style', v); };
   $('#themeSeg').onclick = (e) => { const v = e.target.closest('button')?.dataset.theme; if (v) setPref('theme', v); };
@@ -978,19 +980,20 @@ function wire() {
   };
 
   document.addEventListener('click', (e) => {
-    if (!e.target.closest('#pop, [data-act="status"], [data-act="done"], [data-act="hook"], [data-act="docs"], #selStatus')) $('#pop').hidden = true;
+    if (!e.target.closest('#pop, [data-act="status"], [data-act="done"], [data-act="hook"], [data-act="docs"], #selStatus, [data-est="person"]')) $('#pop').hidden = true;
   });
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
       if (!$('#pop').hidden) return ($('#pop').hidden = true);
       if (!$('#profileAsk').hidden) return closeProfileAsk();
       if (!$('#suggest').hidden) return closeSuggest();
+      if (est.panel) return closePanel();
       closeDrawer();
       if (finishing) closeFinish();
       else if (!$('#remind').hidden) closeRemind();
       else if (state.selecting) setSelecting(false);
     }
-    if (e.ctrlKey && e.key.toLowerCase() === 'r') { e.preventDefault(); load(); }
+    if (e.ctrlKey && e.key.toLowerCase() === 'r') { e.preventDefault(); isEsteira() ? loadEsteira() : load(); }
   });
   $('#list').addEventListener('scroll', () => ($('#pop').hidden = true));
 
@@ -1043,6 +1046,7 @@ function wire() {
   mon.onUpdate(apply);
   setInterval(renderUpdated, 30000);
   wireApp();
+  wireGestao();
 }
 
 // abertura: o D aparece, a bolinha pisca 2 vezes e a tela entra

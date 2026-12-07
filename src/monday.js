@@ -477,4 +477,151 @@ async function stillMine(token, list, meId) {
   return out;
 }
 
-module.exports = { MondayError, gql, getMe, getUsers, listBoards, buildSources, fetchMine, setStatus, updateColumns, getMentions, sendSuggestion, stillMine };
+// ---------- Gestão: a esteira de produção do time ----------
+// Cada demanda (tarefa principal) tem subtarefas com uma coluna "Área" (COPY, AV, DEV...).
+// A esteira junta essas subtarefas em 4 etapas: Copy, IA, Edição e Devs.
+// fora da esteira: modelos, finalizadas, pausadas e o que já foi pro produto/tráfego/afiliado
+const SKIP_GROUP = /template|finaliz|descart|demandas padr|veicul|veincula|vincula|afiliad|oxigena|black friday|pausad|^\s*produto\s*$/i;
+const WAIT_GROUP = /a iniciar|stand ?by|backlog/i;
+
+function stageOf(area, name) {
+  const a = String(area || '').trim().toLowerCase();
+  const n = String(name || '');
+  if (/^copy/.test(a)) return 'cp';
+  if (/^dev/.test(a)) return 'dv';
+  if (/^av/.test(a)) return /gerar ia|\bia\b|ia creator/i.test(n) ? 'ia' : 'ed';
+  if (a) return null; // design, tradução, produto, hub...: fora da esteira
+  if (/gerar ia|\(ia\)/i.test(n)) return 'ia';
+  if (/^editar|edição|editor/i.test(n)) return 'ed';
+  if (/página|embed|vturb|backend/i.test(n)) return 'dv';
+  if (/copy|escrita|brief/i.test(n)) return 'cp';
+  return null;
+}
+
+const SUB_FIELDS = `id name column_values(ids:$cols) { id text value
+  ... on StatusValue { label index is_done }
+  ... on DateValue { date }
+  ... on PeopleValue { persons_and_teams { id kind } } }`;
+
+async function fetchEsteira(token, boardIds, slug) {
+  const boards = await boardsWithColumns(token, boardIds);
+  const subOf = {};
+  for (const b of boards) {
+    const id = b.columns.find((c) => c.type === 'subtasks')?.settings?.boardIds?.[0];
+    if (id) subOf[b.id] = String(id);
+  }
+  const subBoards = await boardsWithColumns(token, [...new Set(Object.values(subOf))]);
+  const demands = [];
+  const errors = [];
+  await Promise.all(boards.map(async (b) => {
+    const sb = subBoards.find((x) => String(x.id) === subOf[b.id]);
+    if (!sb) return;
+    const isStatus = (c) => ['status', 'color'].includes(c.type);
+    const col = {
+      people: pickColumn(sb.columns, ['people', 'multiple-person'], /respons/i)?.id,
+      area: sb.columns.find((c) => isStatus(c) && /^[áa]rea$/i.test(c.title.trim()))?.id || null,
+      status: sb.columns.find((c) => isStatus(c) && /^status$/i.test(c.title.trim()))?.id,
+      date: pickColumn(sb.columns, ['date'], /prazo/i)?.id || null,
+    };
+    if (!col.people || !col.status) return;
+    const opts = statusOptions(sb.columns.find((c) => c.id === col.status));
+    try {
+      // 1) as demandas do quadro, só dos grupos que estão rodando (o "Finalizadas" é enorme e fica de fora)
+      const g0 = await gql(token, `query($b:[ID!]) { boards(ids:$b) { groups { id title } } }`, { b: [b.id] });
+      const groups = (g0.boards?.[0]?.groups || []).filter((g) => !SKIP_GROUP.test(g.title));
+      const keep = [];
+      for (const g of groups) {
+        let d = await gql(token, `query($b:[ID!], $g:[String]) { boards(ids:$b) { groups(ids:$g) { items_page(limit:200) { cursor items { id name } } } } }`, { b: [b.id], g: [g.id] });
+        let page = d.boards?.[0]?.groups?.[0]?.items_page;
+        keep.push(...(page?.items || []).map((it) => ({ ...it, group: g.title })));
+        for (let n = 0; page?.cursor && n < 5; n++) {
+          d = await gql(token, `query($c:String!) { next_items_page(limit:200, cursor:$c) { cursor items { id name } } }`, { c: page.cursor });
+          page = d.next_items_page;
+          keep.push(...(page?.items || []).map((it) => ({ ...it, group: g.title })));
+        }
+      }
+      // 2) as subtarefas só das que ainda estão rodando
+      const cols = [col.people, col.area, col.status, col.date].filter(Boolean);
+      const parts = [];
+      for (let i = 0; i < keep.length; i += 25) parts.push(keep.slice(i, i + 25));
+      const fetchPart = (part) =>
+        gql(token, `query($ids:[ID!], $cols:[String!]) { items(ids:$ids, limit:25) { id subitems { ${SUB_FIELDS} } } }`, { ids: part.map((x) => x.id), cols }).then((r) => ({ part, r }));
+      const got = [];
+      for (let i = 0; i < parts.length; i += 3) got.push(...(await Promise.all(parts.slice(i, i + 3).map(fetchPart))));
+      for (const { part, r } of got) {
+        for (const it of r.items || []) {
+          const base = part.find((x) => String(x.id) === String(it.id));
+          const stages = { cp: [], ia: [], ed: [], dv: [] };
+          for (const s of it.subitems || []) {
+            const cv = Object.fromEntries((s.column_values || []).map((c) => [c.id, c]));
+            const st = stageOf(cv[col.area]?.label ?? cv[col.area]?.text, s.name);
+            if (!st) continue;
+            const sv = cv[col.status];
+            const opt = opts.find((o) => o.index === Number(sv?.index));
+            const raw = cv[col.people]?.persons_and_teams || safeJSON(cv[col.people]?.value).personsAndTeams || [];
+            stages[st].push({
+              id: String(s.id),
+              name: s.name,
+              owners: raw.filter((p) => p.kind !== 'team').map((p) => String(p.id)),
+              teams: raw.filter((p) => p.kind === 'team').map((p) => String(p.id)),
+              status: { label: sv?.label ?? sv?.text ?? '', color: opt?.color || '#797e93', isDone: Boolean(sv?.is_done || opt?.isDone) },
+              date: cv[col.date]?.date || safeJSON(cv[col.date]?.value).date || null,
+              url: slug ? `https://${slug}.monday.com/boards/${sb.id}/pulses/${s.id}` : null,
+            });
+          }
+          const open = Object.values(stages).flat().filter((s) => !s.status.isDone).length;
+          if (!open) continue; // nada pra fazer na esteira
+          const group = base?.group || '';
+          demands.push({
+            id: String(it.id),
+            name: base?.name || '',
+            boardId: String(b.id),
+            boardName: b.name,
+            group,
+            wait: WAIT_GROUP.test(group),
+            url: slug ? `https://${slug}.monday.com/boards/${b.id}/pulses/${it.id}` : null,
+            subBoardId: String(sb.id),
+            peopleCol: col.people,
+            stages,
+          });
+        }
+      }
+    } catch (e) {
+      if (e.code === 'AUTH') throw e;
+      errors.push(`${b.name}: ${e.message}`);
+    }
+  }));
+  return { demands, errors };
+}
+
+// Todo mundo da conta (menos convidados), pra escolher quem entra numa etapa.
+async function getTeam(token) {
+  const out = [];
+  for (let page = 1; page <= 4; page++) {
+    let d;
+    try {
+      d = await gql(token, `query($p:Int!) { users(kind:non_guests, limit:200, page:$p) { id name photo_url { thumb_small } } }`, { p: page });
+    } catch (e) {
+      if (!/cannot query field|must have a selection/i.test(e.message)) throw e;
+      d = await gql(token, `query($p:Int!) { users(kind:non_guests, limit:200, page:$p) { id name } }`, { p: page });
+    }
+    const list = d.users || [];
+    out.push(...list.map((u) => ({ id: String(u.id), name: u.name, photo: u.photo_url?.thumb_small || null })));
+    if (list.length < 200) break;
+  }
+  return out;
+}
+
+// Troca quem é responsável numa subtarefa (mantém os times que já estavam lá).
+// Formato da Monday: {"col": {"personsAndTeams": [...]}}; pra deixar sem ninguém, {"col": null}.
+async function setPeople(token, boardId, itemId, columnId, ids, teams = []) {
+  const list = [...ids.map((id) => ({ id: Number(id), kind: 'person' })), ...teams.map((id) => ({ id: Number(id), kind: 'team' }))];
+  await gql(
+    token,
+    `mutation($b:ID!, $i:ID!, $v:JSON!) { change_multiple_column_values(board_id:$b, item_id:$i, column_values:$v) { id } }`,
+    { b: String(boardId), i: String(itemId), v: JSON.stringify({ [columnId]: list.length ? { personsAndTeams: list } : null }) },
+    0
+  );
+}
+
+module.exports = { MondayError, gql, getMe, getUsers, listBoards, buildSources, fetchMine, setStatus, updateColumns, getMentions, sendSuggestion, stillMine, fetchEsteira, getTeam, setPeople };

@@ -101,6 +101,10 @@
   <section id="main" hidden>
     <header class="top">
       <div class="brand"><span class="logo"><svg><use href="#logoD"/></svg></span><b>Daily</b></div>
+      <div id="viewSeg" class="seg view-seg" hidden>
+        <button data-view="mine" title="As suas tarefas da semana">Minhas tarefas</button>
+        <button data-view="esteira" title="A esteira de produção do time">Esteira</button>
+      </div>
       <div class="week-nav">
         <button id="prev" class="icon-btn" title="Semana anterior"></button>
         <div class="week-title"><b>Minha semana</b><small id="range"></small></div>
@@ -138,6 +142,7 @@
 
     <div id="notice"></div>
     <main id="list" class="list"></main>
+    <section id="esteira" class="esteira" hidden></section>
   </section>
 
   <!-- Configurações -->
@@ -200,6 +205,20 @@
           <div class="row-end"><button id="seeRemind" class="link-btn">Ver agora</button><label class="switch"><input type="checkbox" id="prefRemind"><span></span></label></div>
         </div>
         <p class="muted tiny">Fechar no X não sai do app: ele fica perto do relógio e te avisa. Pra sair de vez, botão direito no ícone &rsaquo; Sair.</p>
+      </section>
+
+      <section class="set">
+        <h3>Gestão</h3>
+        <div class="set-row">
+          <span>Modo gestão <small class="muted">(esteira do time)</small></span>
+          <label class="switch"><input type="checkbox" id="prefGestao"><span></span></label>
+        </div>
+        <p class="muted tiny">Pra quem coordena o time. Liga uma tela nova, a <b>Esteira</b>: cada demanda dividida em Copy, IA, Edição e Devs, com quem está em cada etapa e o prazo. Clicando numa etapa dá pra colocar ou tirar pessoas. Quem não liga não vê nada diferente.</p>
+        <div id="gestaoBoardsWrap" class="gestao-boards" hidden>
+          <span class="tiny muted">Quadros da esteira</span>
+          <input id="gestaoSearch" class="input" type="search" placeholder="Buscar quadro">
+          <div id="gestaoBoards" class="board-list"></div>
+        </div>
       </section>
 
       <section class="set">
@@ -328,6 +347,10 @@
     <button id="selExit" class="sel-x" title="Sair da seleção (Esc)">×</button>
   </div>
 
+  <!-- Esteira: painel da etapa (subtarefas e pessoas) -->
+  <div id="estShade" class="shade est-shade" hidden></div>
+  <aside id="estPanel" class="est-panel" hidden role="dialog" aria-modal="true"></aside>
+
   <div id="updBar" class="upd-bar" hidden><span id="updText"></span><button id="updGo" class="btn primary small">Reiniciar agora</button></div>
   <div id="pop" class="pop" hidden></div>
   <div id="toast" class="toast"></div>
@@ -341,6 +364,7 @@
   </div>
 
   <script src="demo.js"></script>
+  <script src="gestao.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

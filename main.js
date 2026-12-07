@@ -487,7 +487,7 @@ ipcMain.handle('auth:login', async (_e, token) => {
   try {
     const me = await monday.getMe(token);
     await saveToken(token);
-    Object.assign(session, { token, me, slug: me.account?.slug || null, sources: null, seen: null, snap: null });
+    Object.assign(session, { token, me, slug: me.account?.slug || null, sources: null, seen: null, snap: null, team: null });
     return { ok: true };
   } catch (e) {
     return { ok: false, error: e.code === 'AUTH' ? 'Esse token não funcionou. Confere se copiou inteiro.' : e.message };
@@ -498,7 +498,7 @@ ipcMain.handle('auth:logout', () => {
   try {
     fs.rmSync(file('token.bin'), { force: true });
   } catch {}
-  Object.assign(session, { token: null, me: null, slug: null, sources: null, seen: null, last: null, users: {}, snap: null });
+  Object.assign(session, { token: null, me: null, slug: null, sources: null, seen: null, last: null, users: {}, snap: null, team: null });
   return { ok: true };
 });
 
@@ -538,6 +538,71 @@ ipcMain.handle('tasks:finish', async (_e, { boardId, itemId, statusCol, index, t
   } catch (e) {
     return { ok: false, error: e.message };
   }
+});
+
+// ---------- Gestão: a esteira do time ----------
+// Quadros da esteira: os escolhidos na aba Gestão; se nenhum, os mesmos das tarefas.
+const gestaoBoards = (cfg = readConfig()) => (cfg.gestaoBoards?.length ? cfg.gestaoBoards : cfg.boards).map(String);
+let esteiraRun = null;
+ipcMain.handle('gestao:get', async () => {
+  if (esteiraRun) return esteiraRun;
+  esteiraRun = (async () => {
+    try {
+      if (!(await ensureLogin())) return { loggedIn: false };
+      const ids = gestaoBoards();
+      if (!ids.length) return { needBoards: true, demands: [], people: {}, team: [] };
+      const { demands, errors } = await monday.fetchEsteira(session.token, ids, session.slug);
+      // o time inteiro (pra escolher quem entra numa etapa): guarda por 30 min
+      if (!session.team || Date.now() - session.team.at > 30 * 60000) {
+        try {
+          session.team = { at: Date.now(), list: await monday.getTeam(session.token) };
+          for (const u of session.team.list) session.users[u.id] = { name: u.name, photo: u.photo };
+        } catch (e) {
+          errors.push(`Time: ${e.message}`);
+        }
+      }
+      const ppl = [...new Set(demands.flatMap((d) => Object.values(d.stages).flat().flatMap((s) => s.owners)))];
+      const missing = ppl.filter((id) => !session.users[id]);
+      if (missing.length) {
+        try {
+          Object.assign(session.users, await monday.getUsers(session.token, missing));
+        } catch {}
+      }
+      const people = Object.fromEntries(ppl.filter((id) => session.users[id]).map((id) => [id, session.users[id]]));
+      return { demands, errors, people, team: session.team?.list || [], me: session.me?.id, updatedAt: Date.now() };
+    } catch (e) {
+      return { error: e.message, auth: e.code === 'AUTH' };
+    } finally {
+      esteiraRun = null;
+    }
+  })();
+  return esteiraRun;
+});
+
+ipcMain.handle('gestao:boards', async () => {
+  if (!(await ensureLogin())) return { boards: [], selected: [] };
+  return { boards: await monday.listBoards(session.token), selected: gestaoBoards() };
+});
+ipcMain.handle('gestao:saveBoards', (_e, ids) => {
+  writeConfig({ gestaoBoards: (ids || []).map(String) });
+  return { ok: true };
+});
+
+// Colocar ou tirar alguém: uma gravação por subtarefa, uma de cada vez.
+ipcMain.handle('gestao:setPeople', async (_e, changes) => {
+  if (!(await ensureLogin())) return { ok: false, error: 'Entre na sua conta primeiro.' };
+  const list = (Array.isArray(changes) ? changes : []).slice(0, 200);
+  const failed = [];
+  for (const c of list) {
+    ownEdits.set(String(c.itemId), Date.now());
+    try {
+      await monday.setPeople(session.token, c.boardId, c.itemId, c.columnId, c.ids || [], c.teams || []);
+    } catch (e) {
+      if (e.code === 'AUTH') return { ok: false, error: e.message, auth: true };
+      failed.push({ id: c.itemId, error: e.message });
+    }
+  }
+  return { ok: !failed.length, done: list.length - failed.length, failed };
 });
 
 // sugestão: no máximo 1 a cada 10 minutos (contra trolagem)

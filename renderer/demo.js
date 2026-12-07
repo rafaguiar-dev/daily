@@ -48,6 +48,36 @@ if (!window.api) {
     mk(P4, '[ADS] Copy Remessa', 0, 'Em andamento'),
     mk(P1, 'Tempo dos Blocos (IA)', null, 'A iniciar'),
   ];
+  // esteira de exemplo (modo gestão)
+  const team = ['Você', 'Bia Lima', 'Caio Reis', 'Duda Prado', 'Enzo Melo', 'Flor Nunes', 'Gabi Torres', 'Hugo Sá'].map((name, i) => ({ id: String(i + 1), name, photo: null }));
+  const demoEsteira = () => {
+    let n = 1000;
+    const st = (done, doing) => (done ? { label: 'Feito', color: '#00c875', isDone: true } : doing ? { label: 'Em andamento', color: '#fdab3d', isDone: false } : { label: 'A iniciar', color: '#7d8196', isDone: false });
+    const subs = (names, from, step, doneN, doingN, owners) =>
+      names.map((nm, i) => ({ id: String(++n), name: nm, owners, teams: [], status: st(i < doneN, i >= doneN && i < doneN + doingN), date: from === null ? null : day(from + Math.floor(i * step)), url: null }));
+    const D = (id, name, boardId, boardName, group, stages, wait = false) => ({ id, name, boardId, boardName, group, wait, url: null, subBoardId: 'sb' + boardId, peopleCol: 'person', stages });
+    const COPY = ['Escrita do roteiro', 'Revisão do roteiro', 'Briefing de edição'];
+    const IA = ['Gerar IA: Lead 1', 'Gerar IA: Lead 2', 'Gerar IA: Body', 'Gerar IA: Offer', 'Gerar IA: Close'];
+    const ED = ['Editar: Lead 1', 'Editar: Lead 2', 'Editar: Body', 'Editar: Offer', 'Juntar blocos'];
+    const DV = ['Configuração de página', 'Código do player', 'Revisão da página'];
+    return {
+      demands: [
+        D('e1', 'Funil 2 | Produto Azul | Vídeo de vendas v3 | BR | Loja', 'b1', '🎬 | Produção de vídeos', 'Em produção AV', { cp: subs(COPY, -12, 2, 3, 0, ['2']), ia: subs(IA, -3, 1, 2, 2, ['1', '4']), ed: subs(ED, 3, 1.2, 0, 0, ['5']), dv: subs(DV, 10, 1, 0, 0, []) }),
+        D('e2', 'Funil 1 | Produto Verde | Vídeo de vendas | US | Loja', 'b1', '🎬 | Produção de vídeos', 'Em produção AV', { cp: subs(COPY, -14, 2, 3, 0, ['3']), ia: subs(IA, -9, 1, 5, 0, ['4']), ed: subs(ED, -4, 1, 2, 1, ['5', '6']), dv: subs(DV, 6, 1, 0, 0, ['7']) }),
+        D('e3', 'Funil 3 | Produto Lilás | Vídeo curto | UK | tradução V1', 'b1', '🎬 | Produção de vídeos', 'Em produção COPY', { cp: subs(COPY, -1, 2, 0, 1, ['2']), ia: subs(IA, 5, 1, 0, 0, []), ed: subs(ED, 9, 1, 0, 0, []) }),
+        D('e4', 'Funil 1 | Produto Coral | Vídeo de vendas v2 | DE | Loja', 'b1', '🎬 | Produção de vídeos', 'Em produção AV', { cp: subs(COPY, -16, 2, 3, 0, ['3']), ia: subs(IA, -8, 1, 3, 1, ['1']), ed: subs(ED, -2, 1, 1, 1, ['6']), dv: subs(DV, 4, 1, 0, 0, []) }),
+        D('e5', 'UPSELL | Produto Azul | UP1 | BR | Loja', 'b2', '📍 | Páginas e upsells', 'Produção de Página - Dev', { cp: subs(['Copy do upsell', 'Revisão do copy'], -10, 1, 2, 0, ['2']), ed: subs(['Editar upsell'], -6, 1, 1, 0, ['5']), dv: subs(DV, -1, 1, 0, 1, ['7', '8']) }),
+        D('e6', 'UPSELL | Produto Verde | UP2 | US | Loja', 'b2', '📍 | Páginas e upsells', 'Em produção de Copy', { cp: subs(['Copy do upsell', 'Revisão do copy'], -3, 2, 0, 1, ['3']), ed: subs(['Editar upsell'], 6, 1, 0, 0, []), dv: subs(DV, 9, 1, 0, 0, []) }),
+        D('e7', 'DOWNSELL | Produto Coral | DWS1 | DE | Loja', 'b2', '📍 | Páginas e upsells', 'Compliance e links', { cp: subs(['Copy'], -20, 1, 1, 0, ['2']), dv: subs(DV, -2, 2, 1, 0, ['8']) }),
+        D('e8', 'Funil 4 | Produto Mel | Vídeo de vendas | BR | Loja', 'b1', '🎬 | Produção de vídeos', 'Standby', { cp: subs(COPY, null, 0, 0, 0, []), ia: subs(IA, null, 0, 0, 0, []) }, true),
+      ],
+      errors: [],
+      people: Object.fromEntries(team.map((u) => [u.id, { name: u.name, photo: null }])),
+      team,
+      me: '1',
+      updatedAt: Date.now(),
+    };
+  };
   const people = { 1: { name: 'Você', photo: null }, 2: { name: 'Bia Lima', photo: null }, 3: { name: 'Caio Reis', photo: null } };
   const data = () => ({ loggedIn: true, me: { id: '1', name: 'Você', photo: null }, tasks, options: { sb1: opts }, people, errors: [], updatedAt: Date.now() });
   window.api = {
@@ -76,6 +106,10 @@ if (!window.api) {
     openUrl: async () => {},
     sendSuggestion: async (t) => { await new Promise((r) => setTimeout(r, 600)); window.__lastSuggestion = t; return { ok: true }; },
     suggestWait: async () => 0,
+    getEsteira: async () => { await new Promise((r) => setTimeout(r, 700)); return demoEsteira(); },
+    gestaoBoards: async () => ({ boards: [{ id: 'b1', name: '| Produção de vídeos', workspace: 'Minha empresa' }, { id: 'b2', name: '| Páginas e upsells', workspace: 'Minha empresa' }], selected: ['b1', 'b2'] }),
+    saveGestaoBoards: async () => ({ ok: true }),
+    setPeople: async (ch) => { await new Promise((r) => setTimeout(r, 500)); window.__lastPeople = ch; return { ok: true, done: ch.length, failed: [] }; },
     onUpdate: () => {},
   };
 }
