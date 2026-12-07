@@ -226,23 +226,32 @@ function renderEsteira() {
     const dates = subs.map((x) => x.date).filter(Boolean).sort();
     const late = laneLate(d, k).length;
     const key = `${d.id}:${k}`;
+    const total = EST_DAYS * dw;
     if (!dates.length) {
-      const x = Math.max(0, Math.min(col(todayIso()), EST_DAYS - 3)) * dw;
-      return `<div class="est-lane" data-lane="${key}"><span class="est-ghost" style="left:${x + 4}px">sem prazo</span></div>`;
+      return `<div class="est-lane" data-lane="${key}" style="--c:${s.c}"><span class="est-note l">sem prazo</span></div>`;
     }
     const a = dates[0];
     const z = dates[dates.length - 1];
-    const tip = `${s.n}: ${done}/${subs.length} feitas · ${a === z ? shortDate(a) : shortDate(a) + ' → ' + shortDate(z)}${late ? ` · ${late} atrasada${late > 1 ? 's' : ''}` : ''}`;
+    const range = a === z ? shortDate(a) : `${shortDate(a)} → ${shortDate(z)}`;
+    const tip = `${s.n}: ${done}/${subs.length} feitas · ${range}${late ? ` · ${late} atrasada${late > 1 ? 's' : ''}` : ''}`;
+    // texto ao lado da barra: quanto foi feito e o prazo (atrasada já aparece na bolinha vermelha da etapa)
+    const info = kind === 'done'
+      ? `${ICON.check}<span>Feito</span>`
+      : `<span>${done}/${subs.length}</span><small>${range}</small>`;
     if (z < first || a > last) {
       const before = z < first;
-      return `<div class="est-lane" data-lane="${key}"><span class="est-off ${before ? 'l' : 'r'} k-${kind} ${late ? 'late' : ''}" style="--c:${s.c}" title="${esc(tip)}">${before ? '‹ ' : ''}${shortDate(before ? z : a)}${before ? '' : ' ›'}</span></div>`;
+      return `<div class="est-lane" data-lane="${key}"><span class="est-note off k-${kind} ${late ? 'late' : ''} ${before ? 'l' : 'r'}" title="${esc(tip)}">${before ? `‹ ${shortDate(z)}` : `${shortDate(a)} ›`}</span></div>`;
     }
     const x0 = Math.max(0, col(a));
     const x1 = Math.min(EST_DAYS - 1, col(z));
-    const w = (x1 - x0 + 1) * dw - 6;
-    const label = kind === 'done' ? `${ICON.check}<span>Feito</span>` : `<span>${done}/${subs.length}</span>`;
-    return `<div class="est-lane" data-lane="${key}"><div class="est-bar k-${kind} ${late ? 'late' : ''} ${w < 60 ? 'tight' : ''}" style="--c:${s.c};left:${x0 * dw + 3}px;width:${w}px" title="${esc(tip)}">
-      <i class="est-fill" style="width:${pct}%"></i>${label}</div></div>`;
+    const left = x0 * dw + 4;
+    const w = Math.max(10, (x1 - x0 + 1) * dw - 8);
+    const room = 110;
+    const pos = left + w + room < total ? `left:${left + w + 8}px` : left > room ? `right:${total - left + 8}px` : '';
+    return `<div class="est-lane" data-lane="${key}" style="--c:${s.c}" title="${esc(tip)}">
+      <div class="est-bar k-${kind}" style="left:${left}px;width:${w}px"><i class="est-fill" style="width:${kind === 'done' ? 100 : pct}%"></i></div>
+      <span class="est-info k-${kind} ${pos ? '' : 'in'}" style="${pos || `left:${left + 10}px`}">${info}</span>
+    </div>`;
   };
 
   const laneLabel = (d, k) => {
