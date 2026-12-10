@@ -215,6 +215,57 @@ function notifyNew(tasks) {
   session.seen = ids;
 }
 
+// ---------- últimas marcações: o que entrou na sua lista (fica em news.json, vale com o app fechado também) ----------
+// known = ids que já estavam na lista; items = as últimas marcações, com seen (a pessoa já clicou).
+const NEWS_MAX = 40;
+function readNews() {
+  try {
+    const s = JSON.parse(fs.readFileSync(file('news.json'), 'utf8'));
+    return s.me === String(session.me.id) ? s : null;
+  } catch {
+    return null;
+  }
+}
+function writeNews(s) {
+  session.news = s;
+  try { fs.writeFileSync(file('news.json'), JSON.stringify(s)); } catch {}
+}
+function trackNews(tasks, partial) {
+  const prev = session.news || readNews();
+  const ids = tasks.map((t) => t.id);
+  let items = prev?.items || [];
+  // primeira vez, ou quadros mudaram: só aprende a lista, sem marcar nada como novo
+  if (prev && !session.newsRebase) {
+    const known = new Set(prev.known);
+    const at = Date.now();
+    const fresh = tasks.filter((t) => !known.has(t.id) && !t.status.isDone);
+    if (fresh.length) {
+      const add = fresh.map((t) => ({
+        id: t.id, at, name: t.name, parent: t.parent?.name || '', parentId: t.parent?.id || null,
+        board: t.boardName, date: t.date || '', url: t.url, seen: false,
+      }));
+      const fresh_ = new Set(fresh.map((t) => t.id));
+      items = [...add, ...items.filter((x) => !fresh_.has(x.id))].slice(0, NEWS_MAX);
+    }
+  }
+  // concluída ou fora da lista = já não é novidade
+  const live = new Map(tasks.map((t) => [t.id, t]));
+  items = items.map((x) => (!x.seen && (!live.has(x.id) || live.get(x.id).status.isDone) ? { ...x, seen: true } : x));
+  // quadro que falhou nessa busca: guarda os ids antigos também, pra não virarem "novos" na próxima
+  const known = partial && prev ? [...new Set([...prev.known, ...ids])] : ids;
+  session.newsRebase = false;
+  writeNews({ me: String(session.me.id), known, items });
+  return items;
+}
+ipcMain.handle('news:seen', (_e, ids) => {
+  const s = session.news || readNews();
+  if (!s) return [];
+  const want = new Set((ids || []).map(String));
+  writeNews({ ...s, items: s.items.map((x) => (want.has(String(x.id)) ? { ...x, seen: true } : x)) });
+  if (session.last?.news) session.last.news = session.news.items;
+  return session.news.items;
+});
+
 // ---------- avisos de mudança: prazo, saiu da demanda, voltou da revisão ----------
 // Guarda como cada tarefa estava (em arquivo, pra avisar também o que mudou com o app fechado).
 const ownEdits = new Map(); // id -> quando a própria pessoa mudou pelo app (não avisa)
@@ -352,7 +403,7 @@ async function loadTasks() {
   if (!boardIds.length) return { tasks: [], options: {}, errors: [], needBoards: true };
   const key = [...boardIds].sort().join(',');
   if (!session.sources || session.sourcesKey !== key) {
-    if (session.sources) session.seen = null; // quadro novo: não apita pelas tarefas antigas dele
+    if (session.sources) { session.seen = null; session.newsRebase = true; } // quadro novo: não apita pelas tarefas antigas dele
     session.sources = await monday.buildSources(session.token, boardIds);
     session.sourcesKey = key;
   }
@@ -397,7 +448,13 @@ async function refresh(push = false) {
       if (!(await ensureLogin())) return { loggedIn: false };
       const data = await loadTasks();
       notifyNew(data.tasks);
+      let news = [];
       if (!data.needBoards) {
+        try {
+          news = trackNews(data.tasks, data.errors?.length > 0);
+        } catch (e) {
+          console.log('[marcações]', e.message);
+        }
         try {
           await notifyChanges(data.tasks);
         } catch (e) {
@@ -413,6 +470,7 @@ async function refresh(push = false) {
         loggedIn: true,
         me: { id: session.me.id, name: session.me.name, photo: session.me.photo_thumb_small },
         ...data,
+        news,
         updatedAt: Date.now(),
       };
       if (push) send('tasks:updated', session.last);
@@ -487,7 +545,7 @@ ipcMain.handle('auth:login', async (_e, token) => {
   try {
     const me = await monday.getMe(token);
     await saveToken(token);
-    Object.assign(session, { token, me, slug: me.account?.slug || null, sources: null, seen: null, snap: null, team: null });
+    Object.assign(session, { token, me, slug: me.account?.slug || null, sources: null, seen: null, snap: null, team: null, news: null });
     return { ok: true };
   } catch (e) {
     return { ok: false, error: e.code === 'AUTH' ? 'Esse token não funcionou. Confere se copiou inteiro.' : e.message };
@@ -498,7 +556,7 @@ ipcMain.handle('auth:logout', () => {
   try {
     fs.rmSync(file('token.bin'), { force: true });
   } catch {}
-  Object.assign(session, { token: null, me: null, slug: null, sources: null, seen: null, last: null, users: {}, snap: null, team: null });
+  Object.assign(session, { token: null, me: null, slug: null, sources: null, seen: null, last: null, users: {}, snap: null, team: null, news: null });
   return { ok: true };
 });
 
@@ -512,6 +570,7 @@ ipcMain.handle('boards:save', (_e, ids, all = false) => {
   writeConfig({ boards: ids.map(String), allBoards: Boolean(all) });
   session.sources = null;
   session.seen = null;
+  session.newsRebase = true;
   return { ok: true };
 });
 

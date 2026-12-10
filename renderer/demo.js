@@ -79,7 +79,15 @@ if (!window.api) {
     };
   };
   const people = { 1: { name: 'Você', photo: null }, 2: { name: 'Bia Lima', photo: null }, 3: { name: 'Caio Reis', photo: null } };
-  const data = () => ({ loggedIn: true, me: { id: '1', name: 'Você', photo: null }, tasks, options: { sb1: opts }, people, errors: [], updatedAt: Date.now() });
+  // últimas marcações de exemplo: duas novas agora, uma de manhã e umas antigas já vistas
+  const newsOf = (t, h, seen) => ({ id: t.id, at: Date.now() - h * 3600e3, name: t.name, parent: t.parent.name, parentId: t.parent.id, board: t.boardName, date: t.date || '', url: null, seen });
+  let news = null;
+  const demoNews = () => (news ||= [
+    ...tasks.filter((t) => t.parent.id === 'p2' && !t.status.isDone).slice(0, 2).map((t) => newsOf(t, 0.2, false)),
+    ...tasks.filter((t) => t.parent.id === 'p3' && !t.status.isDone).slice(0, 1).map((t) => newsOf(t, 4, false)),
+    ...tasks.filter((t) => t.parent.id === 'p1').slice(0, 3).map((t, i) => newsOf(t, 26 + i * 30, true)),
+  ]);
+  const data = () => ({ loggedIn: true, me: { id: '1', name: 'Você', photo: null }, tasks, options: { sb1: opts }, people, errors: [], news: location.search.includes('nonews') ? [] : demoNews(), updatedAt: Date.now() });
   window.api = {
     getTasks: async () => {
       if (location.search.includes('slow')) await new Promise((r) => setTimeout(r, 5000));
@@ -106,6 +114,7 @@ if (!window.api) {
     openUrl: async () => {},
     sendSuggestion: async (t) => { await new Promise((r) => setTimeout(r, 600)); window.__lastSuggestion = t; return { ok: true }; },
     suggestWait: async () => 0,
+    newsSeen: async (ids) => { news = demoNews().map((x) => (ids.includes(String(x.id)) ? { ...x, seen: true } : x)); return news; },
     getEsteira: async () => { await new Promise((r) => setTimeout(r, 700)); return demoEsteira(); },
     gestaoBoards: async () => ({ boards: [{ id: 'b1', name: '| Produção de vídeos', workspace: 'Minha empresa' }, { id: 'b2', name: '| Páginas e upsells', workspace: 'Minha empresa' }], selected: ['b1', 'b2'] }),
     saveGestaoBoards: async () => ({ ok: true }),

@@ -13,6 +13,7 @@ contextBridge.exposeInMainWorld('api', {
   openUrl: (url) => ipcRenderer.invoke('open:url', url),
   sendSuggestion: (text) => ipcRenderer.invoke('suggest:send', text),
   suggestWait: () => ipcRenderer.invoke('suggest:wait'),
+  newsSeen: (ids) => ipcRenderer.invoke('news:seen', ids),
 
   // gestão: a esteira do time
   getEsteira: () => ipcRenderer.invoke('gestao:get'),

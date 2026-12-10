@@ -30,6 +30,7 @@ const ICON = {
   clock: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
   doc: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5M9 13h6M9 17h6"/></svg>',
   check: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg>',
+  bell: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9a6 6 0 0 1 12 0c0 5 2 6.5 2 6.5H4S6 14 6 9z"/><path d="M10 19.5a2.2 2.2 0 0 0 4 0"/></svg>',
 };
 
 const state = {
@@ -49,6 +50,7 @@ const state = {
   selecting: false, // modo de selecionar várias
   sel: new Set(),
   lastSel: null,
+  news: [], // últimas marcações: [{id, at, name, parent, board, date, url, seen}]
 };
 
 // ---------- datas ----------
@@ -127,6 +129,12 @@ function rowTaskIds(id) {
   const pend = g.tasks.filter((t) => !t.status.isDone);
   return (pend.length ? pend : g.tasks).map((t) => t.id);
 }
+
+// ---------- marcações novas: selo "Novo" até a pessoa clicar ----------
+let newSet = new Set();
+const calcNew = () => (newSet = new Set(state.news.filter((x) => !x.seen && findTask(x.id)).map((x) => String(x.id))));
+const newIn = (ids) => ids.map(String).filter((id) => newSet.has(id));
+const NEW_TAG = '<span class="new-tag">Novo</span>';
 
 // ---------- utilidades ----------
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -344,9 +352,10 @@ function hookRowHTML(g, withContext) {
     return `<button class="hk ${cls}" data-act="hook" data-hid="${esc(t.id)}" title="H${hn}: ${esc(t.status.label || 'Sem status')}">H${hn}</button>`;
   }).join('');
   const sel = pend.length && pend.every((t) => state.sel.has(t.id));
-  return `<li class="row hooks${allDone ? ' done' : ''}${!allDone && pend.every(isDoing) ? ' doing' : ''}${pend.some(isLate) ? ' is-late' : ''}${sel ? ' sel' : ''}" data-id="${esc(g.id)}">
+  const nw = newIn(tasks.map((t) => t.id));
+  return `<li class="row hooks${allDone ? ' done' : ''}${!allDone && pend.every(isDoing) ? ' doing' : ''}${pend.some(isLate) ? ' is-late' : ''}${sel ? ' sel' : ''}${nw.length ? ' is-new' : ''}" data-id="${esc(g.id)}"${nw.length ? ` data-new="${esc(nw.join(','))}"` : ''}>
     <button class="check" data-act="done" title="${state.selecting ? 'Selecionar' : esc(tip)}">${ICON.check}</button>
-    <div class="name" title="${esc(g.name)}">${n.pre ? `<span class="pre">${esc(n.pre)}</span>` : ''}${esc(n.main)}<span class="hks">${chips}</span>${ctx}</div>
+    <div class="name" title="${esc(g.name)}">${nw.length ? NEW_TAG : ''}${n.pre ? `<span class="pre">${esc(n.pre)}</span>` : ''}${esc(n.main)}<span class="hks">${chips}</span>${ctx}</div>
     <span class="meta"></span>
     <span class="people">${stackHTML(first.owners, 'Responsável')}${first.reviewers?.length ? `<span class="rev-sep"></span>${stackHTML(first.reviewers, 'Revisor')}` : ''}</span>
     <span class="due ${due.cls}">${esc(due.txt)}</span>
@@ -361,9 +370,10 @@ function rowHTML(t, withContext) {
   const n = splitName(t.name);
   const ctx = withContext && t.parent ? `<span class="ctx">${esc(splitParent(t.parent.name).title)}${splitParent(t.parent.name).sub ? ' · ' + esc(splitParent(t.parent.name).sub) : ''}</span>` : '';
   const tip = t.status.isDone ? 'Feita' : isStart(t) && progressOpt(t) ? `Começar (vai pra ${progressOpt(t).label})` : 'Marcar como feita';
-  return `<li class="row${t.status.isDone ? ' done' : ''}${isDoing(t) ? ' doing' : ''}${isLate(t) ? ' is-late' : ''}${state.sel.has(t.id) ? ' sel' : ''}" data-id="${esc(t.id)}">
+  const nw = newSet.has(String(t.id));
+  return `<li class="row${t.status.isDone ? ' done' : ''}${isDoing(t) ? ' doing' : ''}${isLate(t) ? ' is-late' : ''}${state.sel.has(t.id) ? ' sel' : ''}${nw ? ' is-new' : ''}" data-id="${esc(t.id)}"${nw ? ` data-new="${esc(t.id)}"` : ''}>
     <button class="check" data-act="done" title="${state.selecting ? 'Selecionar' : esc(tip)}">${ICON.check}</button>
-    <div class="name" title="${esc(t.name)}">${n.pre ? `<span class="pre">${esc(n.pre)}</span>` : ''}${esc(n.main)}${ctx}</div>
+    <div class="name" title="${esc(t.name)}">${nw ? NEW_TAG : ''}${n.pre ? `<span class="pre">${esc(n.pre)}</span>` : ''}${esc(n.main)}${ctx}</div>
     <span class="meta">${t.seconds ? `<span class="secs" title="Tempo do bloco: ${t.seconds} s">${ICON.clock}${fmtSecs(t.seconds)}</span>` : ''}${
       t.link ? `<button class="mini" data-act="link" title="Abrir o link da tarefa">${ICON.link}</button>` : ''}</span>
     <span class="people">${stackHTML(t.owners, 'Responsável')}${t.reviewers?.length ? `<span class="rev-sep"></span>${stackHTML(t.reviewers, 'Revisor')}` : ''}</span>
@@ -412,7 +422,9 @@ function renderByTask(list) {
       const done = mine.filter((t) => t.status.isDone).length;
       const p = g.parent ? splitParent(g.parent.name) : { funnel: '', title: 'Tarefas diretas', sub: '', tags: [] };
       const items = [...g.items].sort((a, b) => (a.date || '9999').localeCompare(b.date || '9999')); // mesma ordem do Monday dentro do dia
-      return `<article class="card${state.closed.has(g.key) ? ' closed' : ''}" data-key="${esc(g.key)}">
+      const nw = newIn(mine.map((t) => t.id));
+      return `<article class="card${state.closed.has(g.key) ? ' closed' : ''}${nw.length ? ' is-new' : ''}" data-key="${esc(g.key)}"${nw.length ? ` data-new="${esc(nw.join(','))}"` : ''}>
+        ${nw.length ? `<span class="new-badge" title="Você foi marcado aqui. Some quando você clicar na demanda.">${ICON.bell}${nw.length === 1 ? 'Novo' : `${nw.length} novas`}</span>` : ''}
         <header data-act="toggle">
           <div class="eyebrow">${p.funnel ? `<span class="funnel">${esc(p.funnel)}</span><span class="sep">·</span>` : ''}<span class="board">${esc(g.boardName)}${g.parent?.group ? ' · ' + esc(g.parent.group) : ''}</span></div>
           <h2>${esc(p.title)}${p.sub ? ` <span class="sub">· ${esc(p.sub)}</span>` : ''}</h2>
@@ -489,7 +501,9 @@ function renderHello() {
   $('#helloTitle').innerHTML = title;
   const stat = (icon, n, label, cls, act) =>
     `<button class="stat ${cls}" data-stat="${act}"><span class="si"><svg><use href="#${icon}"/></svg></span><span><b>${n}</b><small>${label}</small></span></button>`;
+  const fresh = newSet.size;
   $('#stats').innerHTML =
+    (fresh ? stat('i-bell', fresh, fresh === 1 ? 'Nova marcação' : 'Novas marcações', 'new', 'news') : '') +
     (state.weekOffset === 0 ? stat('i-today', today, 'Hoje', '', 'today') : '') +
     (late ? stat('i-alert', late, late === 1 ? 'Atrasada' : 'Atrasadas', 'late', 'late') : '') +
     (nodate ? stat('i-alert', nodate, 'Sem prazo', 'nodate', 'nodate') : '') +
@@ -499,7 +513,9 @@ function renderHello() {
 }
 
 function render() {
+  calcNew();
   renderHeader();
+  renderNewsBtn();
   if (isEsteira()) { renderEsteira(); return; } // modo gestão: a tela é a esteira do time
   renderHello();
   renderStrip();
@@ -523,6 +539,7 @@ function apply(data) {
   state.options = data.options;
   state.people = data.people || {};
   state.errors = data.errors || [];
+  state.news = data.news || [];
   state.updatedAt = data.updatedAt;
   showMain();
   askProfile();
@@ -893,6 +910,7 @@ function wire() {
   $('#thisWeek').onclick = () => { state.weekOffset = 0; state.filter = null; render(); };
   $('#refresh').onclick = () => (isEsteira() ? loadEsteira() : load());
   $('#settings').onclick = openDrawer;
+  $('#newsBtn').onclick = (e) => ($('#pop').hidden || !$('#pop').classList.contains('news') ? openNewsPop(e.currentTarget) : ($('#pop').hidden = true));
   $('#styleSeg').onclick = (e) => { const v = e.target.closest('button')?.dataset.style; if (v) setPref('style', v); };
   $('#themeSeg').onclick = (e) => { const v = e.target.closest('button')?.dataset.theme; if (v) setPref('theme', v); };
   $('#colorSwatches').onclick = (e) => { const v = e.target.closest('button')?.dataset.color; if (v) setPref('color', v); };
@@ -902,6 +920,7 @@ function wire() {
     if (a === 'today') state.filter = state.filter === iso(today0()) ? null : iso(today0());
     if (a === 'late') state.filter = state.filter === 'late' ? null : 'late';
     if (a === 'nodate') state.filter = state.filter === 'nodate' ? null : 'nodate';
+    if (a === 'news') return openNewsPop($('#newsBtn'));
     if (a === 'all') state.filter = null;
     if (a === 'done') { state.hideDone = !state.hideDone; localStorage.setItem('hideDone', state.hideDone ? '1' : '0'); }
     render();
@@ -938,6 +957,9 @@ function wire() {
   };
 
   $('#list').onclick = (e) => {
+    // clicou numa demanda nova (no card todo, ou na linha na visão por dia): o selo "Novo" some
+    const nwEl = e.target.closest('.card[data-new]') || e.target.closest('.row[data-new]');
+    if (nwEl) markSeen(nwEl.dataset.new.split(','));
     // seleção: no modo "Selecionar várias", ou com Ctrl/Shift + clique em qualquer tarefa
     const row = e.target.closest('.row');
     if (row && (state.selecting || e.ctrlKey || e.metaKey || e.shiftKey) && !e.target.closest('[data-act="status"],[data-act="open"],[data-act="link"],[data-act="hook"]')) {
@@ -980,7 +1002,7 @@ function wire() {
   };
 
   document.addEventListener('click', (e) => {
-    if (!e.target.closest('#pop, [data-act="status"], [data-act="done"], [data-act="hook"], [data-act="docs"], #selStatus, [data-est="person"]')) $('#pop').hidden = true;
+    if (!e.target.closest('#pop, [data-act="status"], [data-act="done"], [data-act="hook"], [data-act="docs"], #selStatus, [data-est="person"], #newsBtn, [data-stat="news"]')) $('#pop').hidden = true;
   });
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
@@ -1223,6 +1245,102 @@ function closeProfileAsk() {
   localStorage.setItem('profileAsked', '1');
   $('#profileShade').hidden = true;
   $('#profileAsk').hidden = true;
+}
+
+// ---------- últimas marcações ----------
+function renderNewsBtn() {
+  const b = $('#newsBtn');
+  const n = newSet.size;
+  b.innerHTML = `${ICON.bell}${n ? `<span class="news-dot">${n > 9 ? '9+' : n}</span>` : ''}`;
+  b.classList.toggle('has-new', n > 0);
+  b.title = n ? `Últimas marcações · ${n} ${n === 1 ? 'nova' : 'novas'}` : 'Últimas marcações';
+}
+// tira o selo das tarefas (no app e no arquivo), sem redesenhar a lista toda
+function markSeen(ids) {
+  ids = ids.map(String).filter((id) => newSet.has(id));
+  if (!ids.length) return;
+  state.news = state.news.map((x) => (ids.includes(String(x.id)) ? { ...x, seen: true } : x));
+  mon.newsSeen?.(ids);
+  calcNew();
+  for (const el of document.querySelectorAll('#list [data-new]')) {
+    const left = newIn(el.dataset.new.split(','));
+    if (left.length) { el.dataset.new = left.join(','); continue; }
+    el.removeAttribute('data-new');
+    el.classList.remove('is-new');
+    const tag = el.matches('.card') ? el.querySelector(':scope > .new-badge') : el.querySelector('.new-tag');
+    if (tag) { tag.classList.add('out'); setTimeout(() => tag.remove(), 260); }
+  }
+  for (const el of document.querySelectorAll('#list .card[data-new] > .new-badge')) {
+    const n = el.parentElement.dataset.new.split(',').length;
+    el.lastChild.textContent = n === 1 ? 'Novo' : `${n} novas`;
+  }
+  renderNewsBtn();
+  if (!$('#hello').hidden) renderHello();
+}
+const ago = (ms) => {
+  const m = Math.round((Date.now() - ms) / 60000);
+  if (m < 1) return 'agora';
+  if (m < 60) return `há ${m} min`;
+  const h = Math.round(m / 60);
+  if (h < 24) return `há ${h} h`;
+  const d = Math.round(h / 24);
+  return d === 1 ? 'ontem' : `há ${d} dias`;
+};
+function openNewsPop(anchor) {
+  const pop = $('#pop');
+  const list = [...state.news].sort((a, b) => b.at - a.at).slice(0, 25);
+  const n = newSet.size;
+  pop.innerHTML = `<div class="news-head"><b>Últimas marcações</b>${n ? `<button class="news-all" data-all>Marcar todas como vistas</button>` : ''}</div>${
+    list.length
+      ? list.map((x) => {
+          const t = findTask(x.id);
+          const p = x.parent ? splitParent(x.parent) : null;
+          const nw = newSet.has(String(x.id));
+          const due = t ? dueInfo(t) : null;
+          const sub = [p ? p.title + (p.sub ? ' · ' + p.sub : '') : x.board, !t && 'não está mais com você'].filter(Boolean).join(' · ');
+          return `<button class="news-item${nw ? ' on' : ''}${t ? '' : ' gone'}" data-id="${esc(x.id)}">
+            <i class="nd"></i>
+            <span class="nt"><b>${esc(x.name)}</b><small>${esc(sub)}</small></span>
+            <span class="nr"><small>${esc(ago(x.at))}</small>${due ? `<em class="${due.cls}">${esc(due.txt)}</em>` : ''}</span>
+          </button>`;
+        }).join('')
+      : '<div class="news-empty">Nada por aqui ainda.<br>Quando alguém te marcar numa tarefa nova, ela aparece aqui.</div>'
+  }`;
+  placePop(pop, anchor, 'news');
+  pop.onclick = (e) => {
+    if (e.target.closest('[data-all]')) { markSeen([...newSet]); return openNewsPop(anchor); }
+    const b = e.target.closest('.news-item');
+    if (!b) return;
+    pop.hidden = true;
+    goToTask(b.dataset.id);
+  };
+}
+// leva até a tarefa: troca de semana se precisar, abre o card e dá um brilho na linha
+function goToTask(id) {
+  const t = findTask(id);
+  markSeen([id]);
+  if (!t) {
+    const x = state.news.find((n) => String(n.id) === String(id));
+    return x?.url ? mon.openUrl(x.url) : toast('Essa tarefa não está mais na sua lista');
+  }
+  if (typeof isEsteira === 'function' && isEsteira()) setView('mine');
+  state.filter = null;
+  state.search = '';
+  $('#search').value = '';
+  if (t.status.isDone && state.hideDone) { state.hideDone = false; localStorage.setItem('hideDone', '0'); }
+  state.weekOffset = 0;
+  if (!weekTasks().includes(t) && t.date) state.weekOffset = Math.floor(daysBetween(weekStart(0), parse(t.date)) / 7);
+  const key = t.parent ? `p${t.parent.id}` : `b${t.parentBoardId}`;
+  if (state.closed.delete(key)) localStorage.setItem('closed', JSON.stringify([...state.closed]));
+  render();
+  const hg = [...state.hookGroups.values()].find((g) => g.tasks.some((x) => x.id === t.id));
+  const row = $(`#list .row[data-id="${CSS.escape(hg ? hg.id : t.id)}"]`);
+  if (!row) return;
+  row.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  row.classList.remove('flash');
+  void row.offsetWidth;
+  row.classList.add('flash');
+  setTimeout(() => row.classList.remove('flash'), 2200);
 }
 
 // ---------- sugestões ----------
