@@ -49,13 +49,13 @@ if (!window.api) {
     mk(P1, 'Tempo dos Blocos (IA)', null, 'A iniciar'),
   ];
   // esteira de exemplo (modo gestão)
-  const team = ['Você', 'Bia Lima', 'Caio Reis', 'Duda Prado', 'Enzo Melo', 'Flor Nunes', 'Gabi Torres', 'Hugo Sá'].map((name, i) => ({ id: String(i + 1), name, photo: null }));
+  const team = ['Você', 'Bia Lima', 'Caio Reis', 'Duda Prado', 'Enzo Melo', 'Flor Nunes', 'Gabi Torres', 'Bia Rocha'].map((name, i) => ({ id: String(i + 1), name, photo: null }));
   const demoEsteira = () => {
     let n = 1000;
     const st = (done, doing) => (done ? { label: 'Feito', color: '#00c875', isDone: true } : doing ? { label: 'Em andamento', color: '#fdab3d', isDone: false } : { label: 'A iniciar', color: '#7d8196', isDone: false });
     const subs = (names, from, step, doneN, doingN, owners) =>
-      names.map((nm, i) => ({ id: String(++n), name: nm, owners, teams: [], status: st(i < doneN, i >= doneN && i < doneN + doingN), date: from === null ? null : day(from + Math.floor(i * step)), url: null }));
-    const D = (id, name, boardId, boardName, group, stages, wait = false) => ({ id, name, boardId, boardName, group, wait, url: null, subBoardId: 'sb' + boardId, peopleCol: 'person', dateCol: 'date', stages });
+      names.map((nm, i) => ({ id: String(++n), name: nm, owners, status: st(i < doneN, i >= doneN && i < doneN + doingN), date: from === null ? null : day(from + Math.floor(i * step)), url: null }));
+    const D = (id, name, boardId, boardName, group, stages, wait = false) => ({ id, name, boardId, boardName, group, wait, url: null, subBoardId: 'sb' + boardId, stages });
     const COPY = ['Escrita do roteiro', 'Revisão do roteiro', 'Briefing de edição'];
     const IA = ['Gerar IA: Lead 1', 'Gerar IA: Lead 2', 'Gerar IA: Body', 'Gerar IA: Offer', 'Gerar IA: Close'];
     const ED = ['Editar: Lead 1', 'Editar: Lead 2', 'Editar: Body', 'Editar: Offer', 'Juntar blocos'];
@@ -73,7 +73,6 @@ if (!window.api) {
       ],
       errors: [],
       people: Object.fromEntries(team.map((u) => [u.id, { name: u.name, photo: null }])),
-      team,
       me: '1',
       updatedAt: Date.now(),
     };
@@ -87,7 +86,17 @@ if (!window.api) {
     ...tasks.filter((t) => t.parent.id === 'p3' && !t.status.isDone).slice(0, 1).map((t) => newsOf(t, 4, false)),
     ...tasks.filter((t) => t.parent.id === 'p1').slice(0, 3).map((t, i) => newsOf(t, 26 + i * 30, true)),
   ]);
-  const data = () => ({ loggedIn: true, me: { id: '1', name: 'Você', photo: null }, tasks, options: { sb1: opts }, people, errors: [], news: location.search.includes('nonews') ? [] : demoNews(), updatedAt: Date.now() });
+  // histórico de exemplo: a pessoa entrou no meio de um mês, 7 meses atrás, e ficou um mês sem registrar tempo
+  const demoDone = () => {
+    const out = {};
+    if (location.search.includes('nohist')) return out;
+    [22, 48, 61, 0, 70, 66, 84].forEach((n, i) => {
+      const a = new Date(t0.getFullYear(), t0.getMonth() - 7 + i, i ? 1 : 14);
+      for (let k = 0; k < (n || 6); k++) out[`h${i}-${k}`] = [new Date(a.getFullYear(), a.getMonth(), a.getDate() + (k % (i ? 28 : 14)), 11).getTime(), n ? 380 + ((k * 97) % 420) + i * 45 : 0];
+    });
+    return out;
+  };
+  const data = () => ({ loggedIn: true, me: { id: '1', name: 'Você', photo: null }, tasks, options: { sb1: opts }, people, errors: [], news: location.search.includes('nonews') ? [] : demoNews(), done: demoDone(), updatedAt: Date.now() });
   window.api = {
     getTasks: async () => {
       if (location.search.includes('slow')) await new Promise((r) => setTimeout(r, 5000));
@@ -118,8 +127,6 @@ if (!window.api) {
     getEsteira: async () => { await new Promise((r) => setTimeout(r, 700)); return demoEsteira(); },
     gestaoBoards: async () => ({ boards: [{ id: 'b1', name: '| Produção de vídeos', workspace: 'Minha empresa' }, { id: 'b2', name: '| Páginas e upsells', workspace: 'Minha empresa' }], selected: ['b1', 'b2'] }),
     saveGestaoBoards: async () => ({ ok: true }),
-    setDates: async (ch) => { await new Promise((r) => setTimeout(r, 400)); window.__lastDates = ch; return { ok: true, done: ch.length, failed: [] }; },
-    setPeople: async (ch) => { await new Promise((r) => setTimeout(r, 500)); window.__lastPeople = ch; return { ok: true, done: ch.length, failed: [] }; },
     onUpdate: () => {},
   };
 }

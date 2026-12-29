@@ -81,6 +81,16 @@ async function getUsers(token, ids) {
       d = await gql(token, `query($ids:[ID!]) { users(ids:$ids, limit:100) { id name } }`, { ids: part });
     }
     for (const u of d.users || []) out[String(u.id)] = { name: u.name, photo: u.photo_url?.thumb_small || null };
+    // conta desativada (quem saiu) não vem na busca normal: pega pelo menos o nome
+    const gone = part.filter((id) => !out[String(id)]);
+    if (gone.length) {
+      try {
+        const g = await gql(token, `query($ids:[ID!]) { users(ids:$ids, limit:100, non_active:true) { id name } }`, { ids: gone });
+        for (const u of g.users || []) out[String(u.id)] = { name: u.name, photo: null, off: true };
+      } catch (e) {
+        if (e.code === 'AUTH') throw e;
+      }
+    }
   }
   return out;
 }
@@ -563,7 +573,6 @@ async function fetchEsteira(token, boardIds, slug) {
               id: String(s.id),
               name: s.name,
               owners: raw.filter((p) => p.kind !== 'team').map((p) => String(p.id)),
-              teams: raw.filter((p) => p.kind === 'team').map((p) => String(p.id)),
               status: { label: sv?.label ?? sv?.text ?? '', color: opt?.color || '#797e93', isDone: Boolean(sv?.is_done || opt?.isDone) },
               date: cv[col.date]?.date || safeJSON(cv[col.date]?.value).date || null,
               url: slug ? `https://${slug}.monday.com/boards/${sb.id}/pulses/${s.id}` : null,
@@ -581,8 +590,6 @@ async function fetchEsteira(token, boardIds, slug) {
             wait: WAIT_GROUP.test(group),
             url: slug ? `https://${slug}.monday.com/boards/${b.id}/pulses/${it.id}` : null,
             subBoardId: String(sb.id),
-            peopleCol: col.people,
-            dateCol: col.date,
             stages,
           });
         }
@@ -595,34 +602,4 @@ async function fetchEsteira(token, boardIds, slug) {
   return { demands, errors };
 }
 
-// Todo mundo da conta (menos convidados), pra escolher quem entra numa etapa.
-async function getTeam(token) {
-  const out = [];
-  for (let page = 1; page <= 4; page++) {
-    let d;
-    try {
-      d = await gql(token, `query($p:Int!) { users(kind:non_guests, limit:200, page:$p) { id name photo_url { thumb_small } } }`, { p: page });
-    } catch (e) {
-      if (!/cannot query field|must have a selection/i.test(e.message)) throw e;
-      d = await gql(token, `query($p:Int!) { users(kind:non_guests, limit:200, page:$p) { id name } }`, { p: page });
-    }
-    const list = d.users || [];
-    out.push(...list.map((u) => ({ id: String(u.id), name: u.name, photo: u.photo_url?.thumb_small || null })));
-    if (list.length < 200) break;
-  }
-  return out;
-}
-
-// Troca quem é responsável numa subtarefa (mantém os times que já estavam lá).
-// Formato da Monday: {"col": {"personsAndTeams": [...]}}; pra deixar sem ninguém, {"col": null}.
-async function setPeople(token, boardId, itemId, columnId, ids, teams = []) {
-  const list = [...ids.map((id) => ({ id: Number(id), kind: 'person' })), ...teams.map((id) => ({ id: Number(id), kind: 'team' }))];
-  await gql(
-    token,
-    `mutation($b:ID!, $i:ID!, $v:JSON!) { change_multiple_column_values(board_id:$b, item_id:$i, column_values:$v) { id } }`,
-    { b: String(boardId), i: String(itemId), v: JSON.stringify({ [columnId]: list.length ? { personsAndTeams: list } : null }) },
-    0
-  );
-}
-
-module.exports = { MondayError, gql, getMe, getUsers, listBoards, buildSources, fetchMine, setStatus, updateColumns, getMentions, sendSuggestion, stillMine, fetchEsteira, getTeam, setPeople };
+module.exports = { MondayError, gql, getMe, getUsers, listBoards, buildSources, fetchMine, setStatus, updateColumns, getMentions, sendSuggestion, stillMine, fetchEsteira };
