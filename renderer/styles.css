@@ -706,7 +706,8 @@ body.selecting .suggest-btn { display: none; }
 .hist .hist-x { position: absolute; top: 16px; right: 16px; }
 .hist h2 { font-size: 21px; letter-spacing: -.025em; padding-right: 30px; }
 .hist h2 em { font-style: normal; color: var(--acc); }
-.hist-sum { display: flex; gap: 32px; flex-wrap: wrap; }
+.hist-sum { display: flex; gap: 14px 32px; flex-wrap: wrap; align-items: center; }
+.hist-sum .seg { margin-left: auto; box-shadow: none; }
 .hist-sum b { display: block; font-size: 18px; letter-spacing: -.02em; }
 .hist-sum small { color: var(--muted); font-size: 12px; }
 .hist-t ul { list-style: none; margin: 0; padding: 0; }

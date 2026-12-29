@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, Tray, Menu, Notification, shell, safeStorage } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, Tray, Menu, Notification, shell, safeStorage } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const monday = require('./src/monday');
@@ -392,6 +392,33 @@ function trackDone(tasks) {
   return done;
 }
 
+// Lê todos os quadros da conta (não só os escolhidos) pro histórico ficar completo. Roda por trás a cada 6 h
+// e quando a pessoa abre o histórico; a lista de tarefas da semana não muda.
+const HIST_EVERY = 6 * 60 * 60 * 1000;
+let histRun = null;
+function scanHistory(maxAge = HIST_EVERY) {
+  if (histRun) return histRun;
+  if (Date.now() - (session.histAt || 0) < maxAge) return Promise.resolve({ ok: true, done: session.last?.done });
+  const me = session.me.id;
+  histRun = (async () => {
+    try {
+      const { tasks, errors } = await monday.fetchAllDone(session.token, me);
+      if (session.me?.id !== me) return { ok: false }; // trocou de conta no meio
+      if (errors.length) console.log('[histórico]', errors.join(' | '));
+      session.histAt = Date.now();
+      const done = trackDone(tasks);
+      if (session.last) session.last.done = done;
+      send('history:updated', done);
+      return { ok: true, done, partial: errors.length };
+    } catch (e) {
+      return { ok: false, error: e.message };
+    } finally {
+      histRun = null;
+    }
+  })();
+  return histRun;
+}
+
 // ---------- dados ----------
 async function ensureLogin() {
   if (session.me) return true;
@@ -496,6 +523,7 @@ async function refresh(push = false) {
       };
       if (push) send('tasks:updated', session.last);
       setTimeout(() => checkEvening().catch(() => {}), 0);
+      setTimeout(() => session.me && scanHistory(), 3000);
       return session.last;
     } catch (e) {
       const out = { loggedIn: Boolean(session.me), error: e.message, auth: e.code === 'AUTH' };
@@ -566,7 +594,7 @@ ipcMain.handle('auth:login', async (_e, token) => {
   try {
     const me = await monday.getMe(token);
     await saveToken(token);
-    Object.assign(session, { token, me, slug: me.account?.slug || null, sources: null, seen: null, snap: null, news: null });
+    Object.assign(session, { token, me, slug: me.account?.slug || null, sources: null, seen: null, snap: null, news: null, histAt: 0 });
     return { ok: true };
   } catch (e) {
     return { ok: false, error: e.code === 'AUTH' ? 'Esse token não funcionou. Confere se copiou inteiro.' : e.message };
@@ -577,7 +605,7 @@ ipcMain.handle('auth:logout', () => {
   try {
     fs.rmSync(file('token.bin'), { force: true });
   } catch {}
-  Object.assign(session, { token: null, me: null, slug: null, sources: null, seen: null, last: null, users: {}, snap: null, news: null });
+  Object.assign(session, { token: null, me: null, slug: null, sources: null, seen: null, last: null, users: {}, snap: null, news: null, histAt: 0 });
   return { ok: true };
 });
 
@@ -657,6 +685,26 @@ ipcMain.handle('gestao:boards', async () => {
 ipcMain.handle('gestao:saveBoards', (_e, ids) => {
   writeConfig({ gestaoBoards: (ids || []).map(String) });
   return { ok: true };
+});
+
+// histórico: ler tudo de novo ao abrir (se faz mais de 10 min) e salvar a imagem
+ipcMain.handle('history:scan', async () => {
+  if (!(await ensureLogin())) return { ok: false };
+  return scanHistory(10 * 60000);
+});
+ipcMain.handle('history:save', async (_e, dataUrl, name) => {
+  const m = /^data:image\/png;base64,([A-Za-z0-9+/=]+)$/.exec(String(dataUrl || ''));
+  if (!m) return { ok: false, error: 'Imagem inválida' };
+  const safe = String(name || 'Meu histórico').replace(/[\\/:*?"<>|]/g, '').slice(0, 80);
+  const r = await dialog.showSaveDialog(win, { title: 'Salvar histórico', defaultPath: path.join(app.getPath('downloads'), `${safe}.png`), filters: [{ name: 'Imagem PNG', extensions: ['png'] }] });
+  if (r.canceled || !r.filePath) return { ok: false, canceled: true };
+  try {
+    fs.writeFileSync(r.filePath, Buffer.from(m[1], 'base64'));
+    shell.showItemInFolder(r.filePath);
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: e.message };
+  }
 });
 
 // sugestão: no máximo 1 a cada 10 minutos (contra trolagem)

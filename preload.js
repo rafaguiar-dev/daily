@@ -13,6 +13,9 @@ contextBridge.exposeInMainWorld('api', {
   openUrl: (url) => ipcRenderer.invoke('open:url', url),
   sendSuggestion: (text) => ipcRenderer.invoke('suggest:send', text),
   suggestWait: () => ipcRenderer.invoke('suggest:wait'),
+  scanHistory: () => ipcRenderer.invoke('history:scan'),
+  saveHistory: (png, name) => ipcRenderer.invoke('history:save', png, name),
+  onHistory: on('history:updated'),
   newsSeen: (ids) => ipcRenderer.invoke('news:seen', ids),
 
   // gestão: a esteira do time

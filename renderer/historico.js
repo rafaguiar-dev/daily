@@ -1,5 +1,5 @@
 // Contas do histórico (puro cálculo, sem tela): usado pela tela e pelo processo principal.
-// "done" é o caderno das tarefas finalizadas: { id: [quando virou feita (ms), segundos editados] }.
+// "done" é o caderno das tarefas finalizadas: { id: [quando virou feita (ms), segundos editados, quadro, demanda + tarefa] }.
 (function (root) {
   const isoDay = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
@@ -11,7 +11,23 @@
       const id = String(t.id);
       if (!t.status?.isDone) { delete out[id]; continue; }
       const at = Date.parse(t.status.at) || out[id]?.[0] || now;
-      out[id] = [Math.min(out[id]?.[0] || Infinity, at), t.seconds || out[id]?.[1] || 0];
+      out[id] = [Math.min(out[id]?.[0] || Infinity, at), t.seconds || out[id]?.[1] || 0, String(t.boardId || out[id]?.[2] || ''), t.name ? `${t.parent?.name || ''}§${t.name}` : out[id]?.[3] || ''];
+    }
+    return out;
+  }
+
+  // Quando o quadro enche, o time cria outro e copia as demandas: a mesma tarefa fica nos dois.
+  // É cópia se tem a mesma demanda e o mesmo nome em outro quadro, e foi feita na mesma época ou com o mesmo tempo.
+  function unique(done) {
+    const groups = {};
+    const out = [];
+    for (const x of Object.values(done || {}).sort((a, b) => a[0] - b[0])) {
+      const g = x[3] ? (groups[x[3]] ||= []) : null;
+      const twin = g?.find((k) => k[2] !== x[2] && (Math.abs(k[0] - x[0]) < 36 * 36e5 || (x[1] > 0 && k[1] === x[1])));
+      if (twin) { twin[1] = Math.max(twin[1], x[1]); continue; }
+      const y = [...x];
+      g?.push(y);
+      out.push(y);
     }
     return out;
   }
@@ -38,7 +54,7 @@
   // Um resumo por mês, do mais antigo pro atual. A média só usa os meses em que a pessoa tem registro,
   // e o primeiro mês dela conta a partir do primeiro dia com registro (não do dia 1).
   function monthly(done, now = new Date(), count = 12) {
-    const list = Object.values(done || {}).filter((x) => x[0] <= now.getTime() + 864e5);
+    const list = unique(done).filter((x) => x[0] <= now.getTime() + 864e5);
     const firstOf = (l) => (l.length ? new Date(l.reduce((a, x) => Math.min(a, x[0]), Infinity)) : null);
     const first = firstOf(list);
     const firstTimed = firstOf(list.filter((x) => x[1] > 0));
@@ -65,7 +81,7 @@
     };
   }
 
-  const api = { mergeDone, monthly, workDays };
+  const api = { mergeDone, monthly, workDays, unique };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.Historico = api;
 })(typeof window !== 'undefined' ? window : globalThis);

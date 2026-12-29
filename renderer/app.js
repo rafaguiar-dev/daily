@@ -266,49 +266,128 @@ function renderMonth() {
   if (!$('#hist').hidden) renderHist();
 }
 
-function renderHist() {
+// tudo que a tela e a imagem baixada precisam, já em texto
+function histModel() {
   const H = history();
-  // quem é de ADS não registra tempo: aí a conta é por tarefas
-  const byTime = H.time.secs > 0 && !isAds();
+  // quem é de ADS não registra tempo: aí a conta é só por tarefas
+  const hasTime = H.time.secs > 0 && !isAds();
+  const byTime = hasTime && localStorage.getItem('histBy') !== 'n';
   const T = byTime ? H.time : H.tasks;
   const val = (m) => (byTime ? m.avgSecs : m.avgN);
-  const has = (m) => (byTime ? m.secs : m.n) > 0;
   const txt = (v) => (byTime ? hm(v) : dec(v));
   const from = H.months.findIndex((m) => m.n > 0);
-  const rows = from < 0 ? [] : H.months.slice(from).reverse(); // antes do primeiro registro a pessoa não estava
-  const max = Math.max(...rows.map(val), 1e-9);
-  const best = rows.filter(has).sort((a, b) => val(b) - val(a))[0];
-  const oneYear = new Set(rows.map((m) => m.year)).size < 2;
+  const list = from < 0 ? [] : H.months.slice(from).reverse(); // antes do primeiro registro a pessoa não estava
+  const max = Math.max(...list.map(val), 1e-9);
+  const oneYear = new Set(list.map((m) => m.year)).size < 2;
   const name = (m) => MES_LONG[m.month] + (oneYear ? '' : ` ${String(m.year).slice(2)}`);
-  const row = (m) => {
+  const rows = list.map((m) => {
+    const has = (byTime ? m.secs : m.n) > 0;
     const d = byTime ? m.timeDays : m.days;
-    const tip = has(m) ? `${name(m)}: ${byTime ? hm(m.secs) : nTasks(m.n)} em ${d} ${d === 1 ? 'dia útil' : 'dias úteis'} = ${txt(val(m))} por dia` : `${name(m)}: ${m.n ? 'sem tempo registrado' : 'nada registrado'}, fica fora da média`;
-    return `<li class="${m.current ? 'cur' : ''} ${has(m) ? '' : 'none'}" title="${esc(tip)}">
-      <span class="hm">${name(m)}${m.current ? '<small>até hoje</small>' : ''}</span>
-      <span class="hb">${has(m) ? `<i style="width:${Math.max(1.5, (val(m) / max) * 100)}%"></i>` : ''}<u style="left:${(T.avg / max) * 100}%"></u></span>
-      <b>${has(m) ? txt(val(m)) : '–'}</b>
-      <span>${m.n}</span>${byTime ? `<span>${m.secs ? hm(m.secs) : '–'}</span>` : ''}
+    return { name: name(m), year: m.year, current: m.current, has, pct: (val(m) / max) * 100, avg: has ? txt(val(m)) : '–', n: String(m.n), time: m.secs ? hm(m.secs) : '–', v: val(m),
+      tip: has ? `${name(m)}: ${byTime ? hm(m.secs) : nTasks(m.n)} em ${d} ${d === 1 ? 'dia útil' : 'dias úteis'} = ${txt(val(m))} por dia` : `${name(m)}: ${m.n ? 'sem tempo anotado no Monday' : 'nada registrado'}, fica fora da média` };
+  });
+  const best = rows.filter((r) => r.has).sort((a, b) => b.v - a.v)[0];
+  return { hasTime, byTime, rows, best, T, tasks: H.tasks.n, total: hm(H.time.secs), avg: byTime ? hm(T.avg) : nTasks(T.avg), avgPct: (T.avg / max) * 100, out: rows.filter((r) => !r.has).length };
+}
+
+const hist = { reading: false, error: '' };
+function renderHist() {
+  const M = histModel();
+  const { T, byTime, best } = M;
+  const row = (r) => `<li class="${r.has ? '' : 'none'}" title="${esc(r.tip)}">
+      <span class="hm">${r.name}${r.current ? '<small>até hoje</small>' : ''}</span>
+      <span class="hb">${r.has ? `<i style="width:${Math.max(1.5, r.pct)}%"></i>` : ''}<u style="left:${M.avgPct}%"></u></span>
+      <b>${r.avg}</b><span>${r.n}</span>${M.hasTime ? `<span>${r.time}</span>` : ''}
     </li>`;
-  };
-  const out = rows.filter((m) => !has(m)).length;
   $('#hist').innerHTML = `
     <button class="sel-x hist-x" data-hist="close" title="Fechar (Esc)">×</button>
     <div class="modal-head"><small class="muted">Seu histórico · últimos 12 meses</small>
-      <h2 id="histTitle">${T.months ? `${byTime ? 'Você edita' : 'Você finaliza'} <em>${byTime ? hm(T.avg) : nTasks(T.avg)}</em> por dia, em média` : 'Ainda não tem nada pra mostrar'}</h2></div>
+      <h2 id="histTitle">${T.months ? `${byTime ? 'Você edita' : 'Você finaliza'} <em>${M.avg}</em> por dia, em média` : 'Ainda não tem nada pra mostrar'}</h2></div>
     ${T.months ? `<div class="hist-sum">
-      <span><b>${H.tasks.n}</b><small>tarefas feitas</small></span>
-      ${byTime ? `<span><b>${hm(T.secs)}</b><small>editado no total</small></span>` : ''}
-      <span><b>${name(best)}</b><small>melhor mês, ${txt(val(best))} por dia</small></span>
+      <span><b>${M.tasks}</b><small>tarefas feitas</small></span>
+      ${M.hasTime ? `<span><b>${M.total}</b><small>editado no total</small></span>` : ''}
+      <span><b>${best.name}</b><small>melhor mês, ${best.avg} por dia</small></span>
+      ${M.hasTime ? `<div class="seg"><button data-hist="t" class="${byTime ? 'on' : ''}">Tempo</button><button data-hist="n" class="${byTime ? '' : 'on'}">Tarefas</button></div>` : ''}
     </div>
-    <div class="hist-t ${byTime ? '' : 'nt'}">
-      <div class="hist-h"><span>Mês</span><span></span><span>Média/dia</span><span>Feitas</span>${byTime ? '<span>Editado</span>' : ''}</div>
-      <ul>${rows.map(row).join('')}</ul>
+    <div class="hist-t ${M.hasTime ? '' : 'nt'}">
+      <div class="hist-h"><span>Mês</span><span></span><span>Média/dia</span><span>Feitas</span>${M.hasTime ? '<span>Editado</span>' : ''}</div>
+      <ul>${M.rows.map(row).join('')}</ul>
     </div>
-    <p class="muted tiny">Média de ${T.months} ${T.months === 1 ? 'mês' : 'meses'} (${T.days} dias úteis), contando a partir do seu primeiro ${byTime ? 'tempo registrado' : 'registro'}.${out ? ` ${out === 1 ? 'Um mês' : `${out} meses`} sem ${byTime ? 'tempo registrado' : 'registro'} ${out === 1 ? 'ficou' : 'ficaram'} de fora.` : ''} A linha fina marca a sua média.</p>`
-    : '<p class="muted">Quando você finalizar tarefas, os meses aparecem aqui.</p>'}`;
+    <p class="muted tiny">${M.out ? (byTime ? 'Os meses em cinza não têm tempo anotado em nenhum quadro do Monday, então ficam fora da média de tempo. Em "Tarefas" eles contam. ' : 'Os meses em cinza não têm nada registrado e ficam fora da média. ') : ''}A linha fina marca a sua média, em dias úteis.</p>
+    <div class="modal-foot"><small class="muted tiny">${hist.reading ? 'Lendo todos os quadros, inclusive os antigos…' : hist.error ? `Não deu pra ler todos os quadros agora: ${esc(hist.error)}` : 'Conta todos os quadros do Monday, inclusive os antigos.'}</small><div class="spacer"></div>
+      <button class="btn primary small" data-hist="save" ${hist.reading ? 'disabled' : ''}>Baixar imagem</button></div>`
+    : `<p class="muted">${hist.reading ? 'Lendo todos os quadros do Monday…' : 'Quando você finalizar tarefas, os meses aparecem aqui.'}</p>`}`;
 }
-function openHist() { renderHist(); $('#histShade').hidden = false; $('#hist').hidden = false; }
+async function openHist() {
+  hist.reading = true;
+  hist.error = '';
+  renderHist();
+  $('#histShade').hidden = false;
+  $('#hist').hidden = false;
+  let r;
+  try { r = await mon.scanHistory(); } catch (e) { r = { ok: false, error: e.message }; }
+  hist.reading = false;
+  if (r?.done) state.done = r.done;
+  hist.error = r?.ok ? (r.partial ? `${r.partial} ${r.partial === 1 ? 'quadro falhou' : 'quadros falharam'}` : '') : r?.error || 'tente de novo';
+  renderMonth();
+}
 function closeHist() { $('#histShade').hidden = true; $('#hist').hidden = true; }
+
+// desenha o histórico numa imagem (pra guardar ou pôr no portfólio). Só números: nada de nome de demanda ou empresa.
+function histImage() {
+  const M = histModel();
+  const rows = M.rows.filter((r) => r.has);
+  const W = 1200;
+  const X = 80;
+  const top = 410;
+  const rh = 62;
+  const Hh = top + rows.length * rh + 110;
+  const cv = document.createElement('canvas');
+  cv.width = W * 2;
+  cv.height = Hh * 2;
+  const g = cv.getContext('2d');
+  g.scale(2, 2);
+  const css = getComputedStyle(document.documentElement);
+  const c = (n) => css.getPropertyValue(n).trim();
+  const font = css.fontFamily;
+  const text = (s, x, y, size, color, weight = 400, align = 'left') => { g.font = `${weight} ${size}px ${font}`; g.fillStyle = color; g.textAlign = align; g.fillText(s, x, y); return g.measureText(s).width; };
+  g.fillStyle = c('--surface');
+  g.fillRect(0, 0, W, Hh);
+  g.fillStyle = c('--acc');
+  g.fillRect(0, 0, W, 10);
+  text(state.me?.name || '', X, 92, 26, c('--text'), 600);
+  const period = (rows.length > 1 ? `${rows.at(-1).name} a ${rows[0].name.toLowerCase()}` : rows[0].name) + (/\d/.test(rows[0].name) ? '' : ` de ${rows[0].year}`);
+  text(period, W - X, 92, 22, c('--muted'), 400, 'right');
+  const w = text(M.avg, X, 190, 72, c('--acc'), 700);
+  text(M.byTime ? 'editados por dia, em média' : 'por dia, em média', X + w + 20, 190, 30, c('--text'), 600);
+  // só os meses que aparecem na imagem, pra bater com o período escrito em cima
+  const sums = [[String(rows.reduce((a, r) => a + Number(r.n), 0)), 'tarefas feitas'], ...(M.hasTime ? [[M.total, 'editado no total']] : []), [M.best.name, `melhor mês, ${M.best.avg} por dia`]];
+  sums.forEach(([a, b], i) => { text(a, X + i * 300, 272, 34, c('--text'), 700); text(b, X + i * 300, 302, 20, c('--muted')); });
+  const bx = 270;
+  const bw = M.hasTime ? 470 : 610;
+  const cols = M.hasTime ? [870, 985, W - X] : [1000, W - X];
+  ['Média/dia', 'Feitas', ...(M.hasTime ? ['Editado'] : [])].forEach((s, i) => text(s, cols[i], top - 32, 18, c('--muted'), 400, 'right'));
+  rows.forEach((r, i) => {
+    const y = top + i * rh + rh / 2;
+    text(r.name, X, y + 8, 23, c('--text'));
+    g.fillStyle = c('--acc');
+    g.beginPath();
+    g.roundRect(bx, y - 11, Math.max(4, (bw * r.pct) / 100), 22, [0, 6, 6, 0]);
+    g.fill();
+    text(r.avg, cols[0], y + 8, 23, c('--text'), 700, 'right');
+    text(r.n, cols[1], y + 8, 23, c('--muted'), 400, 'right');
+    if (M.hasTime) text(r.time, cols[2], y + 8, 23, c('--muted'), 400, 'right');
+  });
+  g.fillStyle = c('--muted');
+  g.fillRect(bx + (bw * M.avgPct) / 100, top, 1.5, rows.length * rh);
+  text(`Dados do Monday, gerado pelo Daily em ${today0().toLocaleDateString('pt-BR')}. A linha marca a média.`, X, Hh - 48, 18, c('--muted'));
+  return cv.toDataURL('image/png');
+}
+async function saveHist() {
+  const r = await mon.saveHistory(histImage(), `Histórico ${state.me?.name || ''} ${iso(today0())}`);
+  if (r?.ok) toast('Imagem salva');
+  else if (!r?.canceled) toast(`Não deu pra salvar: ${r?.error || ''}`, true);
+}
 
 function renderUpdated() {
   if (!state.updatedAt) return ($('#updated').textContent = '');
@@ -912,7 +991,7 @@ function drawBoards() {
   const all = boardAll;
   $('#boardList').classList.toggle('all', all);
   $('#boardsHelp').textContent = all
-    ? 'O app olha todos os quadros, até os que você não costuma abrir. Fica um pouco mais lento pra carregar. Quadro com "inativo" no nome fica de fora.'
+    ? 'O app olha todos os quadros, até os que você não costuma abrir. Fica um pouco mais lento pra carregar. Quadro com "inativo" no nome fica de fora daqui, mas conta no histórico.'
     : 'Marque onde você costuma ter tarefas. O app busca as suas (e as subtarefas) só nesses.';
   const q = $('#boardSearch').value.trim().toLowerCase();
   const byWs = new Map();
@@ -960,7 +1039,13 @@ function wire() {
   $('#settings').onclick = openDrawer;
   $('#monthStat').onclick = openHist;
   $('#histShade').onclick = closeHist;
-  $('#hist').onclick = (e) => { if (e.target.closest('[data-hist="close"]')) closeHist(); };
+  $('#hist').onclick = (e) => {
+    const a = e.target.closest('[data-hist]')?.dataset.hist;
+    if (a === 'close') closeHist();
+    if (a === 'save') saveHist();
+    if (a === 't' || a === 'n') { localStorage.setItem('histBy', a); renderHist(); }
+  };
+  mon.onHistory((done) => { state.done = done; renderMonth(); });
   $('#newsBtn').onclick = (e) => ($('#pop').hidden || !$('#pop').classList.contains('news') ? openNewsPop(e.currentTarget) : ($('#pop').hidden = true));
   $('#styleSeg').onclick = (e) => { const v = e.target.closest('button')?.dataset.style; if (v) setPref('style', v); };
   $('#themeSeg').onclick = (e) => { const v = e.target.closest('button')?.dataset.theme; if (v) setPref('theme', v); };

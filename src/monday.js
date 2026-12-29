@@ -113,7 +113,7 @@ async function listBoards(token) {
 }
 
 const colsQuery = (field) =>
-  `query($ids:[ID!]){ boards(ids:$ids, limit:100){ id name columns { id title type ${field} } } }`;
+  `query($ids:[ID!]){ boards(ids:$ids, limit:100, state:all){ id name columns { id title type ${field} } } }`;
 
 async function boardsWithColumns(token, ids) {
   if (!ids.length) return [];
@@ -351,6 +351,48 @@ async function fetchMine(token, src, meId, slug) {
     .map((it) => toTask(it, src, slug));
   await addDemandLinks(token, tasks, src);
   return tasks;
+}
+
+// Histórico: tudo que a pessoa já finalizou, em TODOS os quadros (os inativos e arquivados também, porque
+// quando um quadro enche o time cria outro). Busca só o necessário: status, data e tempo.
+async function fetchAllDone(token, meId) {
+  const ids = [];
+  for (const state of ['active', 'archived']) {
+    for (let page = 1; page <= 5; page++) {
+      const d = await gql(token, `query($p:Int!){ boards(limit:100, page:$p, state:${state}){ id type } }`, { p: page });
+      ids.push(...d.boards.filter((b) => !b.type || b.type === 'board').map((b) => String(b.id)));
+      if (d.boards.length < 100) break;
+    }
+  }
+  const queue = await buildSources(token, ids);
+  const tasks = [];
+  const errors = [];
+  const F = `cursor items { id name parent_item { id name } column_values(ids:$cols) { id text value ... on StatusValue { index label is_done updated_at } ... on PeopleValue { persons_and_teams { id kind } } } }`;
+  const worker = async () => {
+    while (queue.length) {
+      const src = queue.shift();
+      if (!src.statusCol) continue;
+      const cols = [src.peopleCol, src.statusCol, src.timeCol].filter(Boolean);
+      const rules = [{ column_id: src.peopleCol, compare_value: [`person-${meId}`], operator: 'any_of' }];
+      try {
+        let d = await gql(token, `query($b:[ID!], $cols:[String!], $rules:[ItemsQueryRule!]) { boards(ids:$b, state:all) { items_page(limit:500, query_params:{ rules:$rules }) { ${F} } } }`, { b: [src.boardId], cols, rules });
+        let page = d.boards?.[0]?.items_page;
+        for (let n = 0; page && n < 40; n++) {
+          for (const it of page.items) if (src.kind !== 'sub' || it.parent_item) {
+            if (isMine(it.column_values.find((c) => c.id === src.peopleCol), meId)) tasks.push(toTask(it, src, null));
+          }
+          if (!page.cursor) break;
+          d = await gql(token, `query($c:String!, $cols:[String!]) { next_items_page(limit:500, cursor:$c) { ${F} } }`, { c: page.cursor, cols });
+          page = d.next_items_page;
+        }
+      } catch (e) {
+        if (e.code === 'AUTH') throw e;
+        errors.push(`${src.boardName}: ${e.message}`);
+      }
+    }
+  };
+  await Promise.all([worker(), worker(), worker(), worker()]);
+  return { tasks, errors };
 }
 
 // Na demanda (tarefa principal): "Pasta da Oferta", "Mockup" e os Google Docs que estão no "Link" das subtarefas.
@@ -602,4 +644,4 @@ async function fetchEsteira(token, boardIds, slug) {
   return { demands, errors };
 }
 
-module.exports = { MondayError, gql, getMe, getUsers, listBoards, buildSources, fetchMine, setStatus, updateColumns, getMentions, sendSuggestion, stillMine, fetchEsteira };
+module.exports = { MondayError, gql, getMe, getUsers, listBoards, buildSources, fetchMine, fetchAllDone, setStatus, updateColumns, getMentions, sendSuggestion, stillMine, fetchEsteira };
